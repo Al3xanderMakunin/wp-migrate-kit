@@ -621,14 +621,48 @@ wizard_cleanup_cnf() {
   fi
 }
 
+wizard_container_suggestion() {
+  local role=$1 excluded=$2 host=$3 row name image status candidate=
+  shift 3
+  for row in "$@"; do
+    IFS=$'\t' read -r name image status <<< "$row"
+    [[ $name != "$excluded" ]] || continue
+    image=${image#docker.io/}
+    image=${image#index.docker.io/}
+    image=${image#library/}
+    image=${image%%@*}
+    [[ $image != */* ]] || continue
+    image=${image%%:*}
+    case "$role:$image" in
+      wordpress:wordpress) ;;
+      database:mariadb|database:mysql)
+        [[ $status == 'Up '* && $status != *'(Paused)'* ]] || continue
+        [[ -z $host || ${host,,} == "${name,,}" ]] || continue ;;
+      *) continue ;;
+    esac
+    [[ -z $candidate ]] || return 0
+    candidate=$name
+  done
+  printf '%s' "$candidate"
+}
+
+wizard_wp_env() {
+  local name=$1 key=$2 entry
+  entry=$(docker inspect --type container --format \
+    "{{range .Config.Env}}{{if eq (index (split . \"=\") 0) \"$key\"}}{{println .}}{{end}}{{end}}" "$name") || return
+  printf '%s' "${entry#"$key="}"
+}
+
 wizard_choose_container() (
-  local label=$1 excluded=$2 row key sequence name terminal_settings
+  local label=$1 excluded=$2 suggested=$3 row key sequence name terminal_settings
   local selected=0 first=0 rendered=0 height width visible index
   local -a rows=()
-  shift 2
+  shift 3
   for row in "$@"; do
     name=${row%%$'\t'*}
-    if [[ $name != "$excluded" ]]; then rows+=("$row"); fi
+    [[ $name != "$excluded" ]] || continue
+    if [[ $name == "$suggested" ]]; then selected=${#rows[@]}; fi
+    rows+=("$row")
   done
 
   terminal_settings=$(stty -g <&3) || return 1
@@ -648,7 +682,11 @@ wizard_choose_container() (
     if ((first + visible > ${#rows[@]})); then first=$((${#rows[@]} - visible)); fi
 
     if ((rendered)); then printf '\033[%dA\r\033[J' "$rendered" >&3; fi
-    printf '%s (↑/↓, Enter)\n' "$label" >&3
+    if [[ -n $suggested ]]; then
+      printf '%s (предложен %s, ↑/↓ для выбора, Enter)\n' "$label" "$suggested" >&3
+    else
+      printf '%s (выберите вручную, ↑/↓, Enter)\n' "$label" >&3
+    fi
     for ((index=first; index<first+visible; index++)); do
       row=${rows[index]//$'\t'/ }
       if ((index == selected)); then
@@ -678,38 +716,64 @@ wizard_choose_container() (
 ) 3<>/dev/tty
 
 wizard_target() {
-  local db_password containers
+  local db_password containers suggested db_host suggested_db suggested_prefix suggested_user
+  local mounts row destination target_path ownership suggested_mount= suggested_content=
   local -a container_rows
   wizard_cleanup_cnf
   containers=$(docker ps -a --format '{{.Names}}\t{{.Image}}\t{{.Status}}') || return
   mapfile -t container_rows <<< "$containers"
   (("${#container_rows[@]}" >= 2)) || { log 'Нужны два контейнера: WordPress и MariaDB/MySQL'; return 1; }
-  wp_name=$(wizard_choose_container 'Контейнер WordPress' '' "${container_rows[@]}") || die 'Выбор контейнера прерван'
-  db_name=$(wizard_choose_container 'Контейнер MariaDB/MySQL' "$wp_name" "${container_rows[@]}") || die 'Выбор контейнера прерван'
+  suggested=$(wizard_container_suggestion wordpress '' '' "${container_rows[@]}")
+  wp_name=$(wizard_choose_container 'Контейнер WordPress' '' "$suggested" "${container_rows[@]}") || die 'Выбор контейнера прерван'
+  db_host=$(wizard_wp_env "$wp_name" WORDPRESS_DB_HOST 2>/dev/null) || db_host=
+  if [[ $db_host =~ ^([a-zA-Z0-9_.-]+):[0-9]+$ ]]; then db_host=${BASH_REMATCH[1]}; fi
+  suggested=$(wizard_container_suggestion database "$wp_name" "$db_host" "${container_rows[@]}")
+  db_name=$(wizard_choose_container 'Контейнер MariaDB/MySQL' "$wp_name" "$suggested" "${container_rows[@]}") || die 'Выбор контейнера прерван'
   [[ $wp_name =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && $db_name =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] ||
     { log 'Укажите имена контейнеров из списка'; return 1; }
   wp_id=$(docker inspect --type container --format '{{.Id}}' "$wp_name") || return
   db_id=$(docker inspect --type container --format '{{.Id}}' "$db_name") || return
   [[ $wp_id != "$db_id" ]] || { log 'Укажите два разных контейнера'; return 1; }
-  docker inspect --format '{{range .Mounts}}{{println .Destination .Type .Name}}{{end}}' "$wp_id" || return
-  ask 'Точка монтирования в WordPress' /var/www/html
+  mounts=$(docker inspect --format '{{range .Mounts}}{{printf "%s\t%s %s\n" .Destination .Type .Name}}{{end}}' "$wp_id") || return
+  if [[ -n $mounts ]]; then log "$mounts"; fi
+  while IFS= read -r row; do
+    destination=${row%%$'\t'*}
+    [[ -n $destination ]] || continue
+    if backup_helper target "$wp_id" "$destination" /var/www/html/wp-content any >/dev/null 2>&1; then
+      if [[ -n $suggested_mount ]]; then suggested_mount=; break; fi
+      suggested_mount=$destination
+    fi
+  done <<< "$mounts"
+  ask 'Точка монтирования в WordPress' "$suggested_mount"
   wp_mount=$answer
-  ask 'Путь к wp-content в контейнере' /var/www/html/wp-content
+  if [[ -n $wp_mount ]] &&
+     backup_helper target "$wp_id" "$wp_mount" /var/www/html/wp-content any >/dev/null 2>&1; then
+    suggested_content=/var/www/html/wp-content
+  fi
+  ask 'Путь к wp-content в контейнере' "$suggested_content"
   wp_content=$answer
-  ask 'Имя базы данных' wordpress
+  target_path=$(backup_helper target "$wp_id" "$wp_mount" "$wp_content" any) || return 1
+  suggested_db=$(wizard_wp_env "$wp_id" WORDPRESS_DB_NAME 2>/dev/null) || suggested_db=
+  suggested_prefix=$(wizard_wp_env "$wp_id" WORDPRESS_TABLE_PREFIX 2>/dev/null) || suggested_prefix=
+  [[ $suggested_db =~ ^[a-zA-Z0-9_]{1,64}$ ]] || suggested_db=
+  [[ $suggested_prefix =~ ^[a-zA-Z0-9_]{1,40}$ ]] || suggested_prefix=
+  ask 'Имя базы данных' "$suggested_db"
   database_name=$answer
-  ask 'Префикс таблиц' wp_
+  ask 'Префикс таблиц' "$suggested_prefix"
   table_prefix=$answer
   ask 'Каталог состояния на VPS' /var/lib/wp-migrate-kit
   state_path=$answer
-  ask 'UID владельца файлов' 33
+  ownership=$(stat -c '%u:%g' -- "$target_path") || return 1
+  ask 'UID владельца файлов' "${ownership%:*}"
   owner_uid=$answer
-  ask 'GID владельца файлов' 33
+  ask 'GID владельца файлов' "${ownership#*:}"
   owner_gid=$answer
   ask 'Авторизация БД (1 — ввести логин и пароль, 2 — использовать файл .cnf)' 1
   case "$answer" in
     1)
-      ask 'Имя пользователя БД'
+      suggested_user=$(wizard_wp_env "$wp_id" WORDPRESS_DB_USER 2>/dev/null) || suggested_user=
+      [[ $suggested_user =~ ^[a-zA-Z0-9_.@-]+$ ]] || suggested_user=
+      ask 'Имя пользователя БД' "$suggested_user"
       db_user=$answer
       [[ $db_user =~ ^[a-zA-Z0-9_.@-]+$ ]] || { log 'Недопустимое имя пользователя БД'; return 1; }
       [[ $(docker inspect --format '{{.State.Running}}' "$db_id") == true ]] || { log 'Контейнер БД должен работать'; return 1; }
@@ -751,7 +815,8 @@ wizard_choose_updraft_set() {
 
   case ${#stems[@]} in
     0) log "В каталоге нет файлов UpdraftPlus вида backup_*-db.gz: $folder"; return 1 ;;
-    1) answer=${stems[0]} ;;
+    1) ask 'Имя набора UpdraftPlus' "${stems[0]}"
+       [[ $answer =~ ^backup_[a-zA-Z0-9_.-]+$ ]] || { log 'Недопустимое имя набора UpdraftPlus'; return 1; } ;;
     *)
       for index in "${!stems[@]}"; do
         log "$((index + 1)) — ${stems[index]}"
@@ -768,7 +833,6 @@ wizard_choose_updraft_set() {
         log 'Выберите номер набора из списка или 0.'
       done ;;
   esac
-  log "Найден набор UpdraftPlus: $answer"
 }
 
 wizard_source() {

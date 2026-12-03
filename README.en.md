@@ -16,6 +16,8 @@ The wizard offers migration and rollback. It lists containers and mounts and pro
 
 Use the ↑ and ↓ arrow keys to select the WordPress and MariaDB or MySQL containers. Press Enter to confirm each selection.
 
+The wizard highlights a WordPress container when exactly one uses the official image. It suggests a running MariaDB or MySQL container using an official image when there is a single candidate. If `WORDPRESS_DB_HOST` is set, the container name must match that host. Press Enter to confirm the suggestion or use the arrow keys to choose another container. The wizard also suggests a verified mount for the standard `wp-content` path, the directory's UID and GID, and database settings from the WordPress environment when available. You can override these values.
+
 If a step fails, the wizard offers to retry the relevant inputs, return to the action menu, or exit. If WordPress fails to start, you can retry starting the container. The wizard starts WordPress only after a successful migration or rollback and separate confirmation.
 
 Prepare the target site and install dependencies as described below. For automation or manual control over individual steps, pass commands and options directly.
@@ -58,7 +60,7 @@ source_args=(
 )
 ```
 
-In the interactive wizard, enter the local backup directory. The wizard detects set names from `backup_*-db.gz` files and lets you choose by number when it finds multiple sets.
+In the interactive wizard, enter the local backup directory. The wizard detects set names from `backup_*-db.gz` files and prompts you to confirm a single match or choose by number when it finds multiple sets.
 
 **Conventional backup.** Use a ZIP or TAR archive (`.tar`, `.tar.gz`, `.tgz`, `.tar.bz2`, or `.tar.xz`) with a top-level `wp-content/` directory, plus a `.sql` or `.sql.gz` dump of a single schema. Export the SQL with `CREATE TABLE` statements and omit `--databases` and `USE` statements. The CLI restores only the contents of `wp-content/` from the file archive. It rejects symbolic links, special files, and duplicate files within the portion being restored. Use trusted backups because the site will execute PHP from the archive and the SQL import runs with the migration account's privileges.
 

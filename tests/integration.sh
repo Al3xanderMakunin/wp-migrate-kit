@@ -28,7 +28,9 @@ fi
 # These credentials are disposable test fixtures. No database port is published.
 docker run -d --name "$db" --network none --mount "type=volume,src=$db_volume,dst=/var/lib/mysql" \
   -e MARIADB_ROOT_PASSWORD=fixture-only -e MARIADB_DATABASE=wordpress mariadb:11.4 >/dev/null
-docker create --name "$wp" --network none --mount "$mount" alpine:3.22 sleep 120 >/dev/null
+docker create --name "$wp" --network none --mount "$mount" \
+  -e "WORDPRESS_DB_HOST=$db:3306" -e WORDPRESS_DB_NAME=wordpress -e WORDPRESS_TABLE_PREFIX=wp_ \
+  alpine:3.22 sleep 120 >/dev/null
 docker exec "$db" sh -ec '
   umask 077
   printf "[client]\nuser=root\npassword=fixture-only\n" > /tmp/wp-fixture.cnf'
@@ -148,7 +150,7 @@ if setsid -w bash "$root/dist/wp-migrate" dry-run "${base[@]}" "${interactive[@]
   exit 1
 fi
 
-wizard_answers=(/var/www/html/wp-content '' '' '' "$scratch/state" '' ''
+wizard_answers=('' '' '' '' "$scratch/state" '' ''
   2 /tmp/wp-fixture.cnf)
 wizard_input() {
   local operation=$1 container
@@ -162,12 +164,8 @@ wizard_input() {
     [[ $container != "$wp" ]] || break
     printf '\033[B'
   done <<< "$containers"
-  printf '\n'
-  while IFS= read -r container; do
-    [[ $container != "$db" ]] || break
-    if [[ $container != "$wp" ]]; then printf '\033[B'; fi
-  done <<< "$containers"
-  printf '\n'
+  # Confirm the manually selected WordPress container and the suggested DB.
+  printf '\n\n'
   printf '%s\n' "${wizard_answers[@]}" "$@"
 }
 export WIZARD_CLI="$root/dist/wp-migrate"
