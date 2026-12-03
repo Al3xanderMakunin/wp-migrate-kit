@@ -735,6 +735,41 @@ wizard_target() {
     --uid "$owner_uid" --gid "$owner_gid")
 }
 
+wizard_choose_updraft_set() {
+  local folder=$1 path stem index
+  local -a stems=()
+  [[ -d $folder && -r $folder && -x $folder ]] ||
+    { log "Не удалось прочитать каталог: $folder"; return 1; }
+  for path in "$folder"/backup_*-db.gz; do
+    [[ -f $path && ! -L $path ]] || continue
+    stem=${path##*/}
+    stem=${stem%-db.gz}
+    [[ $stem =~ ^backup_[a-zA-Z0-9_.-]+$ ]] || continue
+    stems+=("$stem")
+  done
+
+  case ${#stems[@]} in
+    0) log "В каталоге нет файлов UpdraftPlus вида backup_*-db.gz: $folder"; return 1 ;;
+    1) answer=${stems[0]} ;;
+    *)
+      for index in "${!stems[@]}"; do
+        log "$((index + 1)) — ${stems[index]}"
+      done
+      while :; do
+        ask 'Номер набора UpdraftPlus (0 — вернуться к настройке источника)'
+        [[ $answer != 0 ]] || return 1
+        for index in "${!stems[@]}"; do
+          if [[ $answer == "$((index + 1))" ]]; then
+            answer=${stems[index]}
+            return 0
+          fi
+        done
+        log 'Выберите номер набора из списка или 0.'
+      done ;;
+  esac
+  log "Найден набор UpdraftPlus: $answer"
+}
+
 wizard_source() {
   ask 'Откуда загрузить резервную копию (1 — Cloudflare R2/S3, 2 — файлы на VPS)' 1
   location=$answer
@@ -757,8 +792,10 @@ wizard_source() {
       if [[ $location == 2 ]]; then
         ask 'Каталог архивов UpdraftPlus на VPS'
         source_args+=(--updraft "$answer")
+        wizard_choose_updraft_set "$answer" || return 1
+      else
+        ask 'Имя набора UpdraftPlus без суффикса -db.gz или -uploads.zip'
       fi
-      ask 'Имя набора UpdraftPlus без суффикса -db.gz или -uploads.zip'
       source_args+=(--set "$answer") ;;
     2)
       ask 'Архив файлов (имя объекта S3 или путь на VPS)'

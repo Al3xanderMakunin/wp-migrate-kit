@@ -58,6 +58,8 @@ source_args=(
 )
 ```
 
+In the interactive wizard, enter the local backup directory. The wizard detects set names from `backup_*-db.gz` files and lets you choose by number when it finds multiple sets.
+
 **Conventional backup.** Use a ZIP or TAR archive (`.tar`, `.tar.gz`, `.tgz`, `.tar.bz2`, or `.tar.xz`) with a top-level `wp-content/` directory, plus a `.sql` or `.sql.gz` dump of a single schema. Export the SQL with `CREATE TABLE` statements and omit `--databases` and `USE` statements. The CLI restores only the contents of `wp-content/` from the file archive. It rejects symbolic links, special files, and duplicate files within the portion being restored. Use trusted backups because the site will execute PHP from the archive and the SQL import runs with the migration account's privileges.
 
 ```bash
