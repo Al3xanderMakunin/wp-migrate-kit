@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Перенесите WordPress из UpdraftPlus или обычного бэкапа на Linux VPS с Docker. Проверьте архивы через dry-run и восстановите wp-content и базу данных.">
+  <title>wp-migrate-kit — перенос WordPress в Docker</title>
+  <link rel="canonical" href="https://al3xandermakunin.github.io/wp-migrate-kit/">
+  <link rel="stylesheet" href="style.css">
+  <script src="copy.js" defer></script>
+</head>
+<body>
+  <header class="shell site-header">
+    <a class="brand" href="./"><span aria-hidden="true">&gt;_</span> wp-migrate-kit</a>
+    <nav aria-label="Основная навигация">
+      <a href="#workflow">Как работает</a>
+      <a href="https://github.com/Al3xanderMakunin/wp-migrate-kit">GitHub</a>
+    </nav>
+  </header>
+  <main>
+    <section class="shell hero" aria-labelledby="title">
+      <p class="platform">Bash CLI <span>·</span> Linux VPS <span>·</span> Docker Engine</p>
+      <h1 id="title">Перенесите WordPress <em>в Docker.</em></h1>
+      <p class="intro">Восстановите базу MySQL или MariaDB и файлы <code>wp-content</code> из UpdraftPlus или обычной резервной копии. SSH на исходном хостинге не нужен.</p>
+      <div class="actions">
+        <a class="button primary" href="#start">Быстрый старт</a>
+        <a class="button" href="https://github.com/Al3xanderMakunin/wp-migrate-kit/releases/latest">Скачать релиз</a>
+      </div>
+      <div class="terminal" aria-label="Порядок работы CLI">
+        <div class="terminal-bar"><span>● ● ●</span> wp-migrate</div>
+        <dl>
+          <div><dt><code>preflight</code></dt><dd>Проверка контейнеров, тома и подключения к БД</dd></div>
+          <div><dt><code>dry-run</code></dt><dd>Проверка архивов до восстановления</dd></div>
+          <div><dt><code>apply</code></dt><dd>Снимок целевого сайта и восстановление</dd></div>
+          <div><dt><code>rollback</code></dt><dd>Возврат к сохранённому снимку</dd></div>
+        </dl>
+      </div>
+    </section>
+    <section class="band" id="workflow" aria-labelledby="workflow-title">
+      <div class="shell">
+        <h2 id="workflow-title">Как проходит перенос</h2>
+        <div class="steps">
+          <article>
+            <h3>Выберите бэкап</h3>
+            <p>Укажите набор UpdraftPlus или пару из архива файлов и SQL-дампа. Бэкап можно взять с локального диска, Cloudflare R2 или S3.</p>
+          </article>
+          <article>
+            <h3>Проверьте цель</h3>
+            <p>Выберите контейнеры WordPress и базы данных. Dry-run проверит архивы и ожидаемые таблицы без импорта SQL.</p>
+          </article>
+          <article>
+            <h3>Восстановите сайт</h3>
+            <p>Перед восстановлением CLI сохранит текущую базу и <code>wp-content</code> цели. При необходимости верните это состояние через <code>rollback</code>.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+    <section class="shell start" id="start" aria-labelledby="start-title">
+      <h2 id="start-title">Запуск на VPS</h2>
+      <p>Подготовьте контейнеры WordPress и MySQL или MariaDB, а также отдельную схему БД для сайта. Затем запустите интерактивный мастер в root-сеансе Bash на сервере с локальным Docker Engine.</p>
+      <div class="command">
+        <pre tabindex="0"><code id="launch">bash &lt;(curl -fsSL https://raw.githubusercontent.com/Al3xanderMakunin/wp-migrate-kit/refs/heads/main/dist/wp-migrate)</code></pre>
+        <button type="button" id="copy" hidden>Копировать</button>
+      </div>
+      <p class="copy-status" id="copy-status" role="status"></p>
+      <a class="guide" href="https://github.com/Al3xanderMakunin/wp-migrate-kit#1-подготовьте-новый-сайт">Инструкция по настройке и миграции</a>
+    </section>
+  </main>
+  <footer class="shell site-footer">
+    <span class="brand">wp-migrate-kit</span>
+    <nav aria-label="Документация и лицензия">
+      <a href="https://github.com/Al3xanderMakunin/wp-migrate-kit/blob/main/README.en.md" lang="en">English docs</a>
+      <a href="https://github.com/Al3xanderMakunin/wp-migrate-kit/blob/main/LICENSE">MIT</a>
+    </nav>
+  </footer>
+</body>
+</html>
