@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.1.0](https://github.com/Al3xanderMakunin/wp-migrate-kit/compare/v1.0.0...v1.1.0) (2026-12-03)
+
+
+### Features
+
+* add English landing page ([193ada6](https://github.com/Al3xanderMakunin/wp-migrate-kit/commit/193ada60ed6e3f88dd6304d16daea9e1d9a38711))
+* detect local UpdraftPlus backup sets in wizard ([b6bcc36](https://github.com/Al3xanderMakunin/wp-migrate-kit/commit/b6bcc36c04137be8210cc70985de68c6f44098d3))
+* suggest migration settings in the wizard ([d8b3b61](https://github.com/Al3xanderMakunin/wp-migrate-kit/commit/d8b3b61dfc1da2b4ca81ec1bb77f2dda0c42884c))
+
+
+### Bug Fixes
+
+* make backup helper available to migration wizard ([dd3c061](https://github.com/Al3xanderMakunin/wp-migrate-kit/commit/dd3c0619d236933c58b53b0ffe5578ecc815e492))
+* restore UpdraftPlus mu-plugins archives ([fcd0e2c](https://github.com/Al3xanderMakunin/wp-migrate-kit/commit/fcd0e2c083bded94ca8547ef68bddfca127a01a1))
+
 ## 1.0.0 (2026-12-03)
 
 
