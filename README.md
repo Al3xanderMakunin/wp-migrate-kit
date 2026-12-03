@@ -1,5 +1,7 @@
 # wp-migrate-kit
 
+[English version](README.en.md)
+
 Bash CLI для переноса WordPress на Linux VPS с Docker Engine. Восстанавливает таблицы MySQL/MariaDB и файлы `wp-content` из UpdraftPlus или обычного бэкапа. Источник может быть локальным либо в Cloudflare R2/S3. На исходном хостинге SSH не нужен.
 
 ## Интерактивный запуск
