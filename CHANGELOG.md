@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/Al3xanderMakunin/wp-migrate-kit/compare/v1.1.0...v1.2.0) (2026-12-03)
+
+
+### Features
+
+* offer WordPress URL updates after restoration ([3465efa](https://github.com/Al3xanderMakunin/wp-migrate-kit/commit/3465efa0d1c37db982d7a799fdce178618676f68))
+
 ## [1.1.0](https://github.com/Al3xanderMakunin/wp-migrate-kit/compare/v1.0.0...v1.1.0) (2026-12-03)
 
 
