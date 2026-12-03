@@ -6,6 +6,8 @@
   <meta name="description" content="Перенесите WordPress из UpdraftPlus или обычного бэкапа на Linux VPS с Docker. Проверьте архивы через dry-run и восстановите wp-content и базу данных.">
   <title>wp-migrate-kit — перенос WordPress в Docker</title>
   <link rel="canonical" href="https://al3xandermakunin.github.io/wp-migrate-kit/">
+  <link rel="alternate" hreflang="ru" href="https://al3xandermakunin.github.io/wp-migrate-kit/">
+  <link rel="alternate" hreflang="en" href="https://al3xandermakunin.github.io/wp-migrate-kit/en/">
   <link rel="stylesheet" href="style.css">
   <script src="copy.js" defer></script>
 </head>
@@ -15,6 +17,7 @@
     <nav aria-label="Основная навигация">
       <a href="#workflow">Как работает</a>
       <a href="https://github.com/Al3xanderMakunin/wp-migrate-kit">GitHub</a>
+      <a href="en/" lang="en" hreflang="en">English</a>
     </nav>
   </header>
   <main>
@@ -60,7 +63,9 @@
       <p>Подготовьте контейнеры WordPress и MySQL или MariaDB, а также отдельную схему БД для сайта. Затем запустите интерактивный мастер в root-сеансе Bash на сервере с локальным Docker Engine.</p>
       <div class="command">
         <pre tabindex="0"><code id="launch">bash &lt;(curl -fsSL https://raw.githubusercontent.com/Al3xanderMakunin/wp-migrate-kit/refs/heads/main/dist/wp-migrate)</code></pre>
-        <button type="button" id="copy" hidden>Копировать</button>
+        <button type="button" id="copy" hidden
+          data-success="Команда скопирована."
+          data-failure="Выделите команду и скопируйте её вручную.">Копировать</button>
       </div>
       <p class="copy-status" id="copy-status" role="status"></p>
       <a class="guide" href="https://github.com/Al3xanderMakunin/wp-migrate-kit#1-подготовьте-новый-сайт">Инструкция по настройке и миграции</a>

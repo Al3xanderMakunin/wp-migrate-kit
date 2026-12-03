@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Migrate WordPress from an UpdraftPlus or conventional backup to a Linux VPS running Docker. Validate your archives with a dry run, then restore wp-content and your database.">
+  <title>wp-migrate-kit — Migrate WordPress to Docker</title>
+  <link rel="canonical" href="https://al3xandermakunin.github.io/wp-migrate-kit/en/">
+  <link rel="alternate" hreflang="ru" href="https://al3xandermakunin.github.io/wp-migrate-kit/">
+  <link rel="alternate" hreflang="en" href="https://al3xandermakunin.github.io/wp-migrate-kit/en/">
+  <link rel="stylesheet" href="../style.css">
+  <script src="../copy.js" defer></script>
+</head>
+<body>
+  <header class="shell site-header">
+    <a class="brand" href="./"><span aria-hidden="true">&gt;_</span> wp-migrate-kit</a>
+    <nav aria-label="Main navigation">
+      <a href="#workflow">How it works</a>
+      <a href="https://github.com/Al3xanderMakunin/wp-migrate-kit">GitHub</a>
+      <a href="../" lang="ru" hreflang="ru">Русский</a>
+    </nav>
+  </header>
+  <main>
+    <section class="shell hero" aria-labelledby="title">
+      <p class="platform">Bash CLI <span>·</span> Linux VPS <span>·</span> Docker Engine</p>
+      <h1 id="title">Migrate WordPress <em>to Docker.</em></h1>
+      <p class="intro">Restore your MySQL or MariaDB database and <code>wp-content</code> files from an UpdraftPlus or conventional backup. No SSH access to the source host is required.</p>
+      <div class="actions">
+        <a class="button primary" href="#start">Quick start</a>
+        <a class="button" href="https://github.com/Al3xanderMakunin/wp-migrate-kit/releases/latest">Download the latest release</a>
+      </div>
+      <div class="terminal" aria-label="CLI workflow">
+        <div class="terminal-bar"><span>● ● ●</span> wp-migrate</div>
+        <dl>
+          <div><dt><code>preflight</code></dt><dd>Check containers, the volume, and database connectivity</dd></div>
+          <div><dt><code>dry-run</code></dt><dd>Validate backup archives before restoring</dd></div>
+          <div><dt><code>apply</code></dt><dd>Take a snapshot of the target site and restore the backup</dd></div>
+          <div><dt><code>rollback</code></dt><dd>Restore the target site from the saved snapshot</dd></div>
+        </dl>
+      </div>
+    </section>
+    <section class="band" id="workflow" aria-labelledby="workflow-title">
+      <div class="shell">
+        <h2 id="workflow-title">How migration works</h2>
+        <div class="steps">
+          <article>
+            <h3>Choose a backup</h3>
+            <p>Use an UpdraftPlus backup set or a file archive and an SQL dump. The backup can come from local storage, Cloudflare R2, or S3.</p>
+          </article>
+          <article>
+            <h3>Check the target</h3>
+            <p>Select the WordPress and database containers. A dry run validates the archives and checks for the expected tables without importing SQL.</p>
+          </article>
+          <article>
+            <h3>Restore the site</h3>
+            <p>Before restoring the backup, the CLI snapshots the target database and <code>wp-content</code>. Use <code>rollback</code> to return to that state if needed.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+    <section class="shell start" id="start" aria-labelledby="start-title">
+      <h2 id="start-title">Run on your VPS</h2>
+      <p>Set up WordPress and MySQL or MariaDB containers, and create a dedicated database schema for the site. Then run the interactive wizard in a root Bash session on the server running Docker Engine.</p>
+      <div class="command">
+        <pre tabindex="0"><code id="launch">bash &lt;(curl -fsSL https://raw.githubusercontent.com/Al3xanderMakunin/wp-migrate-kit/refs/heads/main/dist/wp-migrate)</code></pre>
+        <button type="button" id="copy" hidden
+          data-success="Command copied."
+          data-failure="Select the command and copy it manually.">Copy</button>
+      </div>
+      <p class="copy-status" id="copy-status" role="status"></p>
+      <a class="guide" href="https://github.com/Al3xanderMakunin/wp-migrate-kit/blob/main/README.en.md#1-prepare-the-target-site">Setup and migration guide</a>
+    </section>
+  </main>
+  <footer class="shell site-footer">
+    <span class="brand">wp-migrate-kit</span>
+    <nav aria-label="Documentation and license">
+      <a href="https://github.com/Al3xanderMakunin/wp-migrate-kit/blob/main/README.en.md">Documentation</a>
+      <a href="https://github.com/Al3xanderMakunin/wp-migrate-kit/blob/main/LICENSE">MIT</a>
+    </nav>
+  </footer>
+</body>
+</html>

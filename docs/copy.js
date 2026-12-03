@@ -7,9 +7,9 @@ if (navigator.clipboard?.writeText) {
   copyButton.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(launchCommand.textContent);
-      copyStatus.textContent = 'Команда скопирована.';
+      copyStatus.textContent = copyButton.dataset.success;
     } catch {
-      copyStatus.textContent = 'Выделите команду и скопируйте её вручную.';
+      copyStatus.textContent = copyButton.dataset.failure;
     }
   });
 }
