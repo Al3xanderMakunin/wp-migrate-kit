@@ -45,6 +45,14 @@ class BackupTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing UpdraftPlus"):
             self.updraft()
 
+    def test_mu_plugins_split_archives(self):
+        self.write_zip(STEM + "-mu-plugins.zip", "mu-plugins/loader.php")
+        self.write_zip(STEM + "-mu-plugins2.zip", "mu-plugins/site/config.php")
+        self.updraft()
+        plugins = self.out / "content/mu-plugins"
+        self.assertEqual((plugins / "loader.php").read_bytes(), b"fixture")
+        self.assertEqual((plugins / "site/config.php").read_bytes(), b"fixture")
+
     def test_traversal_is_blocked(self):
         self.write_zip(STEM + "-others.zip", "../outside")
         with self.assertRaisesRegex(ValueError, "Unsafe archive path"):

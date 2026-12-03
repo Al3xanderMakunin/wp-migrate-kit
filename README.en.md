@@ -49,7 +49,7 @@ Run the CLI as root on the host running the local Docker Engine. It gets the dat
 
 Run the commands below in the same Bash session from the repository directory.
 
-**UpdraftPlus.** Download all parts of one full backup set. For `backup_2026-01-01-0000_site_123456789abc-uploads2.zip`, the `--set` value is `backup_2026-01-01-0000_site_123456789abc`. The CLI supports `plugins`, `themes`, `uploads`, `others`, and `db.gz`. Keep the original filenames and ZIP files. The CLI detects gaps in the sequence of parts. Compare the file count with UpdraftPlus, since the remaining filenames cannot reveal a missing final part or an entire missing category. Encrypted database backups, incremental sets, and extra categories such as `wpcore` require a different restore procedure. [UpdraftPlus manual restore guide](https://teamupdraft.com/docs/updraftplus/restoration/how-to/restore-manually-without-wp-admin/).
+**UpdraftPlus.** Download all parts of one full backup set. For `backup_2026-01-01-0000_site_123456789abc-uploads2.zip`, the `--set` value is `backup_2026-01-01-0000_site_123456789abc`. The CLI supports `plugins`, `mu-plugins`, `themes`, `uploads`, `others`, and `db.gz`. Keep the original filenames and ZIP files. The CLI detects gaps in the sequence of parts. Compare the file count with UpdraftPlus, since the remaining filenames cannot reveal a missing final part or an entire missing category. Encrypted database backups, incremental sets, and extra categories such as `wpcore` require a different restore procedure. [UpdraftPlus manual restore guide](https://teamupdraft.com/docs/updraftplus/restoration/how-to/restore-manually-without-wp-admin/).
 
 ```bash
 source_args=(

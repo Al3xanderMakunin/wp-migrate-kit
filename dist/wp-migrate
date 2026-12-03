@@ -142,7 +142,7 @@ import sys
 import tarfile
 import zipfile
 
-CATEGORIES = ("plugins", "themes", "uploads", "others")
+CATEGORIES = ("plugins", "mu-plugins", "themes", "uploads", "others")
 CHUNK = 1024 * 1024
 
 
@@ -239,7 +239,8 @@ def updraft_set(stage, folder, stem):
     folder = Path(folder)
     database = regular(folder / (stem + "-db.gz"))
     found = {category: {} for category in CATEGORIES}
-    pattern = re.compile(r"(plugins|themes|uploads|others)([2-9]|[1-9][0-9]+)?\.zip")
+    categories = "|".join(map(re.escape, CATEGORIES))
+    pattern = re.compile(rf"({categories})([2-9]|[1-9][0-9]+)?\.zip")
     for path in folder.glob(stem + "-*"):
         suffix = path.name[len(stem) + 1:]
         if suffix == "db.gz":
