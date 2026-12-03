@@ -28,7 +28,14 @@ fi
 # These credentials are disposable test fixtures. No database port is published.
 docker run -d --name "$db" --network none --mount "type=volume,src=$db_volume,dst=/var/lib/mysql" \
   -e MARIADB_ROOT_PASSWORD=fixture-only -e MARIADB_DATABASE=wordpress mariadb:11.4 >/dev/null
+mkdir -p "$scratch/config"
+cat > "$scratch/config/wp-config.php" <<'PHP'
+<?php
+define( 'WP_HOME', 'https://old.example' );
+require_once ABSPATH . 'wp-settings.php';
+PHP
 docker create --name "$wp" --network none --mount "$mount" \
+  --mount "type=bind,src=$scratch/config,dst=/var/www/html" \
   -e "WORDPRESS_DB_HOST=$db:3306" -e WORDPRESS_DB_NAME=wordpress -e WORDPRESS_TABLE_PREFIX=wp_ \
   alpine:3.22 sleep 120 >/dev/null
 docker exec "$db" sh -ec '
@@ -169,10 +176,13 @@ wizard_input() {
   printf '%s\n' "${wizard_answers[@]}" "$@"
 }
 export WIZARD_CLI="$root/dist/wp-migrate"
-wizard_input 1 2 2 "$scratch/files.tar.gz" "$scratch/wordpress.sql" '' yes yes yes |
+wizard_input 1 2 2 "$scratch/files.tar.gz" "$scratch/wordpress.sql" '' yes yes \
+  yes '' https://new.example https://new.example/wordpress yes |
   SHELL=/bin/bash script -qefc 'bash <(cat "$WIZARD_CLI")' /dev/null
 [[ $(db_query wordpress -e 'SELECT id FROM wp_posts') == 42 ]]
 [[ $(docker inspect --format '{{.State.Running}}' "$wp") == true ]]
+grep -Fq "define( 'WP_HOME', 'https://new.example' );" "$scratch/config/wp-config.php"
+grep -Fq "define( 'WP_SITEURL', 'https://new.example/wordpress' );" "$scratch/config/wp-config.php"
 wizard_input 2 yes yes no | script -qefc 'bash "$WIZARD_CLI"' /dev/null
 [[ ! -e $target/uploads && $(db_query wordpress -e 'SELECT id FROM original') == 7 ]]
 echo "Integration passed ($mount)"

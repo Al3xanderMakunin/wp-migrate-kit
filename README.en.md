@@ -14,6 +14,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Al3xanderMakunin/wp-migrate-
 
 The wizard offers migration and rollback. It lists containers and mounts and prompts for database settings, the backup source, and the backup format. It hides the database password and S3 credentials as you type. It then checks the target and runs a dry run. Before writing data, it asks for confirmation and stops WordPress if needed. After a successful operation, it offers to start WordPress. When restoring from S3, the wizard downloads the archives again after the dry run and prompts for credentials again.
 
+After restoring and before starting WordPress, the wizard offers to update `WP_HOME` and `WP_SITEURL` in `wp-config.php`. Enter the public site URL and the WordPress installation URL. The second field defaults to the first URL. The file must be inside a writable local volume or bind-mounted directory. Rollback snapshots cover the database and `wp-content`. Restore the previous values in `wp-config.php` manually if needed.
+
 Use the ↑ and ↓ arrow keys to select the WordPress and MariaDB or MySQL containers. Press Enter to confirm each selection.
 
 The wizard highlights a WordPress container when exactly one uses the official image. It suggests a running MariaDB or MySQL container using an official image when there is a single candidate. If `WORDPRESS_DB_HOST` is set, the container name must match that host. Press Enter to confirm the suggestion or use the arrow keys to choose another container. The wizard also suggests a verified mount for the standard `wp-content` path, the directory's UID and GID, and database settings from the WordPress environment when available. You can override these values.

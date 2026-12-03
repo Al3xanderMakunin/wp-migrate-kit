@@ -5,10 +5,13 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import stat
 import subprocess
 import sys
 import tarfile
+import tempfile
+from urllib.parse import urlsplit
 import zipfile
 
 CATEGORIES = ("plugins", "mu-plugins", "themes", "uploads", "others")
@@ -208,6 +211,27 @@ def container_path(value):
     return path
 
 
+def local_mount_source(selected):
+    require(selected["RW"] and selected["Type"] in ("bind", "volume"),
+            "Expected a writable bind mount or local volume")
+    source = Path(selected["Source"])
+    if selected["Type"] == "volume":
+        volume = docker_json("volume", "inspect", selected["Name"])
+        require(volume["Driver"] == "local" and not volume.get("Options")
+                and volume["Mountpoint"] == str(source), "Expected a standard local Docker volume")
+    return source
+
+
+def require_unshared(target):
+    running = subprocess.check_output(["docker", "ps", "-q"], text=True).split()
+    for identifier in running:
+        other = docker_json("inspect", "--type", "container", identifier)
+        for item in other["Mounts"]:
+            if item.get("Source"):
+                require(not overlaps(Path(item["Source"]).resolve(), target),
+                        f"Running container shares target storage: {other['Name']}")
+
+
 def resolve_target(name, mount_path, content_path, mode):
     mount_path, content_path = map(container_path, (mount_path, content_path))
     require(content_path == mount_path or mount_path in content_path.parents,
@@ -221,16 +245,11 @@ def resolve_target(name, mount_path, content_path, mode):
     selected = [item for item in mounts if item["Destination"] == str(mount_path)]
     require(len(selected) == 1, "Selected Docker mount does not exist")
     selected = selected[0]
-    require(selected["RW"] and selected["Type"] in ("bind", "volume"), "Expected a writable bind mount or local volume")
     for item in mounts:
         other = PurePosixPath(item["Destination"])
         if other != mount_path and mount_path in other.parents:
             require(not overlaps(other, content_path), "Nested Docker mount intersects wp-content")
-    source = Path(selected["Source"])
-    if selected["Type"] == "volume":
-        volume = docker_json("volume", "inspect", selected["Name"])
-        require(volume["Driver"] == "local" and not volume.get("Options")
-                and volume["Mountpoint"] == str(source), "Expected a standard local Docker volume")
+    source = local_mount_source(selected)
     target = source / content_path.relative_to(mount_path).as_posix()
     require(target.is_absolute() and target != Path("/") and target.is_dir()
             and target.resolve(strict=True) == target, "Content path must be an existing non-symlink directory")
@@ -239,14 +258,74 @@ def resolve_target(name, mount_path, content_path, mode):
         path = Path(re.sub(r"\\([0-7]{3})", lambda match: chr(int(match[1], 8)), escaped))
         require(target not in path.parents, f"Nested host mount under wp-content: {path}")
     if mode == "stopped":
-        running = subprocess.check_output(["docker", "ps", "-q"], text=True).split()
-        for identifier in running:
-            other = docker_json("inspect", "--type", "container", identifier)
-            for item in other["Mounts"]:
-                if item.get("Source"):
-                    require(not overlaps(Path(item["Source"]).resolve(), target),
-                            f"Running container shares target storage: {other['Name']}")
+        require_unshared(target)
     print(target)
+
+
+def edit_urls(config, home, siteurl):
+    # Match executable statements, skipping comments and quoted strings.
+    tokens = re.compile(rb"""//[^\r\n]*|\#[^\r\n]*|/\*[\s\S]*?\*/|'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|\b(?:define|require_once)\b""", re.I)
+    require(re.match(rb"<\?php\s", config) and b"<<<" not in config
+            and b"?>" not in config, "Unsupported wp-config.php syntax")
+    code_tokens = [match for match in tokens.finditer(config) if not match[0].startswith((b"/", b"#"))]
+    starts = {match.start() for match in code_tokens}
+    newline = b"\r\n" if b"\r\n" in config else b"\n"
+    missing = []
+    edits = []
+    for name, value in ((b"WP_HOME", home), (b"WP_SITEURL", siteurl)):
+        url = urlsplit(value)
+        require(url.scheme in ("http", "https") and url.hostname and url.username is None
+                and not url.query and not url.fragment and not re.search(r"[\s\x00-\x1f\x7f\\]", value),
+                f"{name.decode()} must be an absolute HTTP(S) URL without credentials, query or fragment")
+        literal = b"'" + value.encode("utf-8").replace(b"'", b"\\'") + b"'"
+        definition = rb"""define\s*\(\s*(['"])""" + name + rb"""\1\s*,\s*(?P<value>'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")\s*\)\s*;"""
+        matches = [match for match in re.finditer(definition, config, re.I) if match.start() in starts]
+        occurrences = sum(match[0] in {b"'" + name + b"'", b'"' + name + b'"'} for match in code_tokens)
+        require(len(matches) == occurrences <= 1, f"Unsupported or duplicate definition of {name.decode()}")
+        if matches:
+            edits.append((*matches[0].span("value"), literal))
+        else:
+            missing.append(b"define( '" + name + b"', " + literal + b" );" + newline)
+    if missing:
+        anchor = rb"""(?m)^[ \t]*(require_once)\s+ABSPATH\s*\.\s*(['"])wp-settings\.php\2\s*;"""
+        matches = [match for match in re.finditer(anchor, config, re.I) if match.start(1) in starts]
+        require(len(matches) == 1, "Could not locate the WordPress bootstrap in wp-config.php")
+        offset = matches[0].start()
+        edits.append((offset, offset, b"".join(missing) + newline))
+    for start, end, replacement in sorted(edits, reverse=True):
+        config = config[:start] + replacement + config[end:]
+    return config
+
+
+def update_config_urls(name, config_path, home, siteurl):
+    config = container_path(config_path)
+    container = docker_json("inspect", "--type", "container", name)
+    require(container["State"]["Status"] in {"created", "exited"}, "WordPress must be stopped")
+    mounts = [item for item in container["Mounts"]
+              if PurePosixPath(item["Destination"]) in (*config.parents, config)]
+    require(mounts, "wp-config.php must be in a writable Docker directory mount")
+    mount = max(mounts, key=lambda item: len(PurePosixPath(item["Destination"]).parts))
+    destination = PurePosixPath(mount["Destination"])
+    require(destination != config, "wp-config.php must be in a writable Docker directory mount")
+    path = local_mount_source(mount) / config.relative_to(destination)
+    require(path.resolve(strict=True) == path and not path.is_mount(), "Unsafe wp-config.php path")
+    require_unshared(path)
+    original = regular(path).read_bytes()
+    updated = edit_urls(original, home, siteurl)
+    if updated == original:
+        return
+    info = path.stat()
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".wp-migrate-", delete=False) as output:
+        temporary = Path(output.name)
+        try:
+            output.write(updated)
+            output.flush()
+            os.fchown(output.fileno(), info.st_uid, info.st_gid)
+            shutil.copystat(path, temporary)
+            os.fsync(output.fileno())
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def snapshot_manifest(root):
@@ -267,6 +346,8 @@ def main():
         stage_backup(*args)
     elif command == "target":
         resolve_target(*args)
+    elif command == "config-urls":
+        update_config_urls(*args)
     elif command == "state-path":
         validate_state(*args)
     elif command == "seal":

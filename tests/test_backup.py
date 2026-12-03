@@ -22,6 +22,22 @@ class BackupTest(unittest.TestCase):
         self.out = self.root / "stage"
         self.out.mkdir()
 
+    def test_edit_wordpress_urls(self):
+        config = (
+            b"<?php\r\n"
+            b"// define('WP_SITEURL', 'https://example.invalid');\r\n"
+            b"define('WP_HOME', 'https://old.example');\r\n"
+            b"require_once ABSPATH . 'wp-settings.php';\r\n"
+        )
+        home = "https://new.example"
+        siteurl = home + "/wordpress"
+        updated = backup.edit_urls(config, home, siteurl)
+        self.assertEqual(updated, config.replace(b"https://old.example", home.encode()).replace(
+            b"require_once", b"define( 'WP_SITEURL', 'https://new.example/wordpress' );\r\n\r\nrequire_once"))
+        self.assertEqual(backup.edit_urls(updated, home, siteurl), updated)
+        with self.assertRaises(ValueError):
+            backup.edit_urls(config, "javascript:alert(1)", siteurl)
+
     def write_zip(self, name, *entries):
         with zipfile.ZipFile(self.root / name, "w") as archive:
             for entry in entries:

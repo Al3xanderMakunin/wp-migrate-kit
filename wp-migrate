@@ -614,6 +614,14 @@ wizard_write() {
   fi
 }
 
+wizard_config_urls() (
+  local config_path=$1 home=$2 siteurl=$3 target
+  target=$(backup_helper target "$wp_id" "$wp_mount" "$wp_content" stopped) || return 1
+  exec 8<"$target"
+  flock -n 8 || die 'Другая миграция использует этот каталог wp-content'
+  backup_helper config-urls "$wp_id" "$config_path" "$home" "$siteurl"
+)
+
 wizard_recover() {
   local retry_stage=$1 retry_label=$2
   log 'Этап завершился с ошибкой.'
@@ -633,7 +641,7 @@ wizard() (
   if ! { exec </dev/tty; } 2>/dev/null; then die 'Для мастера нужен интерактивный терминал'; fi
   check_host_dependencies interactive stty
 
-  local stage=operation stage_status temp_cnf= db_id=
+  local stage=operation stage_status temp_cnf= db_id= config_path home_url
   trap wizard_cleanup_cnf EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
@@ -683,8 +691,26 @@ wizard() (
         stage=write ;;
       write)
         wizard_write
-        if ((stage_status == 0)); then stage=start; else
+        if ((stage_status != 0)); then
           wizard_recover target 'ввести параметры операции заново'
+        elif [[ $operation == 1 ]]; then
+          stage=urls
+        else
+          stage=start
+        fi ;;
+      urls)
+        ask 'Изменить WP_HOME и WP_SITEURL в wp-config.php? Введите yes для изменения' no
+        if [[ $answer != yes ]]; then stage=start; continue; fi
+        ask 'Путь к wp-config.php внутри контейнера' /var/www/html/wp-config.php
+        config_path=$answer
+        ask 'WP_HOME (публичный адрес сайта)'
+        home_url=$answer
+        ask 'WP_SITEURL (адрес установки WordPress)' "$home_url"
+        if wizard_config_urls "$config_path" "$home_url" "$answer"; then
+          log 'WP_HOME и WP_SITEURL обновлены.'
+          stage=start
+        else
+          log 'Не удалось обновить wp-config.php. Повторите ввод или пропустите настройку.'
         fi ;;
       start)
         ask 'Запустить WordPress сейчас? Введите yes для запуска' no
