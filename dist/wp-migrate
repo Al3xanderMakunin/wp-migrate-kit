@@ -74,59 +74,6 @@ wp-migrate {preflight|dry-run|apply|rollback} --wp CONTAINER --db CONTAINER
 EOF
 }
 
-run_cli() (
-set -e
-exec </dev/null
-action=$1
-shift
-case "$action" in
-  -h|--help) usage; exit 0 ;;
-  preflight|dry-run|apply|rollback) ;;
-  *) die 'Unknown command' ;;
-esac
-wp= db= database= db_cnf= prefix= updraft= set= files= sql= s3= endpoint= profile= region=
-mount=/var/www/html content=/var/www/html/wp-content state=/var/lib/wp-migrate-kit
-uid=33 gid=33 max_gib=50 yes=false s3_prompt=false
-while (($#)); do
-  case "$1" in
-    --yes) yes=true; shift; continue ;;
-    --s3-prompt) s3_prompt=true; shift; continue ;;
-    --wp|--db|--database|--db-cnf|--prefix|--mount|--content|--state|--uid|--gid|--updraft|--set|--files|--sql|--s3|--endpoint|--profile|--region|--max-gib)
-      (($# >= 2)) && [[ -n $2 && $2 != --* ]] || die "Missing value for $1"
-      option=$1
-      option=${option#--}
-      printf -v "${option//-/_}" '%s' "$2"
-      shift 2 ;;
-    *) die "Unknown option: $1" ;;
-  esac
-done
-
-[[ $(uname -s) == Linux && $EUID == 0 ]] || die 'Run as root on the Linux Docker host'
-[[ $wp =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && $db =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && $wp != "$db" ]] || die 'Specify distinct WordPress and DB containers'
-[[ $database =~ ^[a-zA-Z0-9_]{1,64}$ && $prefix =~ ^[a-zA-Z0-9_]{1,40}$ ]] || die 'Invalid database name or table prefix'
-case "${database,,}" in mysql|sys|performance_schema|information_schema) die 'System database forbidden';; esac
-[[ $db_cnf =~ ^/[a-zA-Z0-9_./-]+$ && $state == /* ]] || die 'Specify absolute DB option file and state paths'
-[[ $uid =~ ^[0-9]{1,9}$ && $gid =~ ^[0-9]{1,9}$ && $max_gib =~ ^[1-9][0-9]{0,2}$ ]] || die 'Invalid UID, GID or size limit'
-if [[ $action == apply || $action == rollback ]]; then
-  $yes || die 'Review dry-run and pass --yes for a write operation'
-fi
-if [[ $action != rollback ]]; then
-  if [[ -n $set ]]; then
-    [[ -z $files && -z $sql && ( -n $updraft || -n $s3 ) ]] || die 'Choose one backup format'
-  else
-    [[ -z $updraft && -n $files && -n $sql ]] || die 'Specify --set or both --files and --sql'
-  fi
-  if [[ -n $s3 ]]; then
-    [[ -z $updraft && $s3 =~ ^s3://[a-zA-Z0-9.-]+/[^[:space:]]+/$ ]] || die 'Use a dedicated S3 prefix with a trailing slash'
-    [[ -z $endpoint || $endpoint =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || die 'Invalid HTTPS S3 endpoint'
-    [[ -z $region || $region =~ ^[a-zA-Z0-9-]+$ ]] || die 'Invalid S3 region'
-    if $s3_prompt; then [[ -z $profile ]] || die 'Choose --s3-prompt or --profile'; fi
-    command -v aws >/dev/null || die 'AWS CLI is required'
-  else
-    [[ -z $endpoint && -z $profile && -z $region ]] && ! $s3_prompt || die 'S3 options require --s3'
-  fi
-fi
-check_host_dependencies cli
 backup_helper() {
   python3 - "$@" <<'WP_MIGRATE_PYTHON'
 """Validate backups in private staging and resolve local Docker storage."""
@@ -419,6 +366,60 @@ if __name__ == "__main__":
         sys.exit(f"wp-migrate: {error}")
 WP_MIGRATE_PYTHON
 }
+
+run_cli() (
+set -e
+exec </dev/null
+action=$1
+shift
+case "$action" in
+  -h|--help) usage; exit 0 ;;
+  preflight|dry-run|apply|rollback) ;;
+  *) die 'Unknown command' ;;
+esac
+wp= db= database= db_cnf= prefix= updraft= set= files= sql= s3= endpoint= profile= region=
+mount=/var/www/html content=/var/www/html/wp-content state=/var/lib/wp-migrate-kit
+uid=33 gid=33 max_gib=50 yes=false s3_prompt=false
+while (($#)); do
+  case "$1" in
+    --yes) yes=true; shift; continue ;;
+    --s3-prompt) s3_prompt=true; shift; continue ;;
+    --wp|--db|--database|--db-cnf|--prefix|--mount|--content|--state|--uid|--gid|--updraft|--set|--files|--sql|--s3|--endpoint|--profile|--region|--max-gib)
+      (($# >= 2)) && [[ -n $2 && $2 != --* ]] || die "Missing value for $1"
+      option=$1
+      option=${option#--}
+      printf -v "${option//-/_}" '%s' "$2"
+      shift 2 ;;
+    *) die "Unknown option: $1" ;;
+  esac
+done
+
+[[ $(uname -s) == Linux && $EUID == 0 ]] || die 'Run as root on the Linux Docker host'
+[[ $wp =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && $db =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && $wp != "$db" ]] || die 'Specify distinct WordPress and DB containers'
+[[ $database =~ ^[a-zA-Z0-9_]{1,64}$ && $prefix =~ ^[a-zA-Z0-9_]{1,40}$ ]] || die 'Invalid database name or table prefix'
+case "${database,,}" in mysql|sys|performance_schema|information_schema) die 'System database forbidden';; esac
+[[ $db_cnf =~ ^/[a-zA-Z0-9_./-]+$ && $state == /* ]] || die 'Specify absolute DB option file and state paths'
+[[ $uid =~ ^[0-9]{1,9}$ && $gid =~ ^[0-9]{1,9}$ && $max_gib =~ ^[1-9][0-9]{0,2}$ ]] || die 'Invalid UID, GID or size limit'
+if [[ $action == apply || $action == rollback ]]; then
+  $yes || die 'Review dry-run and pass --yes for a write operation'
+fi
+if [[ $action != rollback ]]; then
+  if [[ -n $set ]]; then
+    [[ -z $files && -z $sql && ( -n $updraft || -n $s3 ) ]] || die 'Choose one backup format'
+  else
+    [[ -z $updraft && -n $files && -n $sql ]] || die 'Specify --set or both --files and --sql'
+  fi
+  if [[ -n $s3 ]]; then
+    [[ -z $updraft && $s3 =~ ^s3://[a-zA-Z0-9.-]+/[^[:space:]]+/$ ]] || die 'Use a dedicated S3 prefix with a trailing slash'
+    [[ -z $endpoint || $endpoint =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || die 'Invalid HTTPS S3 endpoint'
+    [[ -z $region || $region =~ ^[a-zA-Z0-9-]+$ ]] || die 'Invalid S3 region'
+    if $s3_prompt; then [[ -z $profile ]] || die 'Choose --s3-prompt or --profile'; fi
+    command -v aws >/dev/null || die 'AWS CLI is required'
+  else
+    [[ -z $endpoint && -z $profile && -z $region ]] && ! $s3_prompt || die 'S3 options require --s3'
+  fi
+fi
+check_host_dependencies cli
 temp=
 snapshot=
 armed=false

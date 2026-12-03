@@ -73,6 +73,14 @@ wp-migrate {preflight|dry-run|apply|rollback} --wp CONTAINER --db CONTAINER
 EOF
 }
 
+# BEGIN ARCHIVE HELPER
+backup_helper() {
+  local script_dir
+  script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+  python3 "$script_dir/lib/backup.py" "$@"
+}
+# END ARCHIVE HELPER
+
 run_cli() (
 set -e
 exec </dev/null
@@ -126,13 +134,6 @@ if [[ $action != rollback ]]; then
   fi
 fi
 check_host_dependencies cli
-# BEGIN ARCHIVE HELPER
-backup_helper() {
-  local script_dir
-  script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-  python3 "$script_dir/lib/backup.py" "$@"
-}
-# END ARCHIVE HELPER
 temp=
 snapshot=
 armed=false
