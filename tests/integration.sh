@@ -178,10 +178,9 @@ wizard_input() {
 }
 export WIZARD_CLI="$root/dist/wp-migrate"
 mkdir "$scratch/wizard-tmp"
-wizard_input 1 1 s3://test-bucket/site/ https://fixture.r2.cloudflarestorage.com '' 1 "$stem" '' \
-  fixture-access fixture-secret fixture-token yes yes \
-  yes '' https://new.example https://new.example/wordpress yes |
-  TMPDIR="$scratch/wizard-tmp" WIZARD_DOWNLOAD_LOG="$scratch/wizard-downloads" SHELL=/bin/bash script -qefc 'bash <(cat "$WIZARD_CLI")' /dev/null
+wizard_input 1 1 s3://test-bucket/site/ https://fixture.r2.cloudflarestorage.com '' 1 "$stem" '' |
+  TMPDIR="$scratch/wizard-tmp" WIZARD_DOWNLOAD_LOG="$scratch/wizard-downloads" \
+  python3 "$root/tests/s3-terminal.py" --wizard bash -c 'bash <(cat "$WIZARD_CLI")'
 [[ $(db_query wordpress -e 'SELECT id FROM wp_posts') == 42 ]]
 [[ $(cat "$scratch/wizard-downloads") == s3://test-bucket/site/ ]]
 [[ $(cat "$target/uploads/second.txt") == second.txt ]]
