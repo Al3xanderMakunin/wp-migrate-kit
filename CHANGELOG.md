@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/Al3xanderMakunin/wp-migrate-kit/compare/v1.2.0...v1.2.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* reuse validated backups in the wizard ([241466c](https://github.com/Al3xanderMakunin/wp-migrate-kit/commit/241466c073ba6888600f43acae868b88d81add92))
+
 ## [1.2.0](https://github.com/Al3xanderMakunin/wp-migrate-kit/compare/v1.1.0...v1.2.0) (2026-12-03)
 
 
