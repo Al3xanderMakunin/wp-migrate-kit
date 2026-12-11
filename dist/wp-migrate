@@ -451,8 +451,9 @@ WP_MIGRATE_PYTHON
 run_cli() (
 set -e
 exec </dev/null
-action=$1
-shift
+local prepared_backup=$1
+action=$2
+shift 2
 case "$action" in
   -h|--help) usage; exit 0 ;;
   preflight|dry-run|apply|rollback) ;;
@@ -529,7 +530,7 @@ cleanup() {
       log 'Automatic rollback failed. Keep WordPress stopped and retry rollback.'
     fi
   fi
-  if [[ -n $temp ]]; then rm -rf -- "$temp"; fi
+  if [[ -n $temp && $temp != "$prepared_backup" ]]; then rm -rf -- "$temp"; fi
   exit "$status"
 }
 trap cleanup EXIT
@@ -597,9 +598,6 @@ if [[ $action == apply || $action == rollback ]]; then
     exit 0
   fi
   [[ $status != pending ]] || die 'Interrupted apply. Run rollback first.'
-  temp=$(mktemp -d -- "$slot/stage.XXXXXXXX")
-else
-  temp=$(mktemp -d)
 fi
 
 download_backup() (
@@ -638,19 +636,32 @@ download_backup() (
   fi
 )
 
-if [[ -n $s3 ]]; then
-  download_backup
-  if [[ -n $set ]]; then
-    updraft=$temp/download
-  else
-    files=$temp/download/$files
-    sql=$temp/download/$sql
-  fi
+if [[ -n $prepared_backup ]]; then
+  temp=$prepared_backup
+elif [[ $action == apply ]]; then
+  temp=$(mktemp -d -- "$slot/stage.XXXXXXXX")
+else
+  temp=$(mktemp -d)
 fi
-fingerprint=$(backup_helper stage "$temp" "$max_gib" "$prefix" "$updraft" "$set" "$files" "$sql")
-fingerprint=$(printf '%s\0' "$fingerprint" "$uid" "$gid" "$prefix" | sha256sum)
-fingerprint=${fingerprint%% *}
+
+if [[ $action == apply && -n $prepared_backup ]]; then
+  IFS= read -r fingerprint < "$temp/fingerprint"
+else
+  if [[ -n $s3 ]]; then
+    download_backup
+    if [[ -n $set ]]; then
+      updraft=$temp/download
+    else
+      files=$temp/download/$files
+      sql=$temp/download/$sql
+    fi
+  fi
+  fingerprint=$(backup_helper stage "$temp" "$max_gib" "$prefix" "$updraft" "$set" "$files" "$sql")
+  fingerprint=$(printf '%s\0' "$fingerprint" "$uid" "$gid" "$prefix" | sha256sum)
+  fingerprint=${fingerprint%% *}
+fi
 if [[ $action == dry-run ]]; then
+  if [[ -n $prepared_backup ]]; then printf '%s\n' "$fingerprint" > "$temp/fingerprint"; fi
   log "Backup staged successfully. Fingerprint: $fingerprint"
   exit 0
 fi
@@ -959,7 +970,7 @@ wizard_run_cli() {
   # A conditional call would disable errexit inside run_cli, including during writes.
   local status
   set +e
-  run_cli "$@"
+  run_cli "$wizard_backup" "$@"
   status=$?
   set -e
   case "$status" in
@@ -974,7 +985,6 @@ wizard_write() {
   running=$(docker inspect --format '{{.State.Running}}' "$wp_id") || return 0
   if [[ $running == true ]]; then docker stop "$wp_id" >/dev/null || return 0; fi
   if [[ $operation == 1 ]]; then
-    if [[ $location == 1 ]]; then log 'Для восстановления введите ключи S3 ещё раз'; fi
     wizard_run_cli apply "${target_args[@]}" "${source_args[@]}" --yes
   else
     wizard_run_cli rollback "${target_args[@]}" --yes
@@ -989,6 +999,13 @@ wizard_config_urls() (
   backup_helper config-urls "$wp_id" "$config_path" "$home" "$siteurl"
 )
 
+wizard_cleanup_backup() {
+  if [[ -n $wizard_backup ]]; then
+    rm -rf -- "$wizard_backup"
+    wizard_backup=
+  fi
+}
+
 wizard_recover() {
   local retry_stage=$1 retry_label=$2
   log 'Этап завершился с ошибкой.'
@@ -996,7 +1013,7 @@ wizard_recover() {
     ask "Действие (1 — $retry_label, 2 — начать сначала, 0 — выход)" 1
     case "$answer" in
       1) stage=$retry_stage; return ;;
-      2) wizard_cleanup_cnf; stage=operation; return ;;
+      2) wizard_cleanup_backup; wizard_cleanup_cnf; stage=operation; return ;;
       0) exit 1 ;;
       *) log 'Выберите 1, 2 или 0' ;;
     esac
@@ -1009,7 +1026,8 @@ wizard() (
   check_host_dependencies interactive stty
 
   local stage=operation stage_status temp_cnf= db_id= config_path home_url
-  trap wizard_cleanup_cnf EXIT
+  local wizard_backup=
+  trap 'wizard_cleanup_backup; wizard_cleanup_cnf' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
 
@@ -1024,12 +1042,14 @@ wizard() (
           *) log 'Выберите 1, 2 или 0' ;;
         esac ;;
       target)
+        wizard_cleanup_backup
         if wizard_target; then
           if [[ $operation == 1 ]]; then stage=source; else stage=confirm; fi
         else
           wizard_recover target 'ввести параметры цели заново'
         fi ;;
       source)
+        wizard_cleanup_backup
         if wizard_source; then
           stage=preflight
         else
@@ -1042,6 +1062,7 @@ wizard() (
           wizard_recover target 'ввести параметры миграции заново'
         fi ;;
       dry_run)
+        wizard_backup=$(mktemp -d)
         wizard_run_cli dry-run "${target_args[@]}" "${source_args[@]}"
         if ((stage_status == 0)); then stage=confirm; else
           wizard_recover source 'ввести параметры резервной копии заново'
@@ -1097,5 +1118,5 @@ wizard() (
 if (($# == 0)); then
   wizard
 else
-  run_cli "$@"
+  run_cli "" "$@"
 fi

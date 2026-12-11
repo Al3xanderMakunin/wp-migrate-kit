@@ -12,7 +12,7 @@ Run this command in a root Bash session on the VPS. It downloads and runs the st
 bash <(curl -fsSL https://raw.githubusercontent.com/Al3xanderMakunin/wp-migrate-kit/refs/heads/main/dist/wp-migrate)
 ```
 
-The wizard offers migration and rollback. It lists containers and mounts and prompts for database settings, the backup source, and the backup format. It hides the database password and S3 credentials as you type. It then checks the target and runs a dry run. Before writing data, it asks for confirmation and stops WordPress if needed. After a successful operation, it offers to start WordPress. When restoring from S3, the wizard downloads the archives again after the dry run and prompts for credentials again.
+The wizard offers migration and rollback. It lists containers and mounts and prompts for database settings, the backup source, and the backup format. It hides the database password and S3 credentials as you type. It then checks the target and runs a dry run. Before writing data, it asks for confirmation and stops WordPress if needed. After a successful operation, it offers to start WordPress. The wizard restores from the data prepared during the dry run. For S3, it downloads the backup and prompts for credentials once per attempt. It removes temporary data when you exit or choose the target or source again.
 
 After restoring and before starting WordPress, the wizard offers to update `WP_HOME` and `WP_SITEURL` in `wp-config.php`. Enter the public site URL and the WordPress installation URL. The second field defaults to the first URL. The file must be inside a writable local volume or bind-mounted directory. Rollback snapshots cover the database and `wp-content`. Restore the previous values in `wp-config.php` manually if needed.
 
