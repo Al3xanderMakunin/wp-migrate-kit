@@ -134,6 +134,7 @@ esac
 [[ $5 == s3 && $6 == cp && $7 == s3://test-bucket/site/
    && $9 == --recursive && ${10} == --no-follow-symlinks && ${11} == --exclude
    && ${12} == '*' && ${13} == --include && ${15} == --only-show-errors ]] || exit 2
+if [[ -n ${WIZARD_DOWNLOAD_LOG-} ]]; then printf "%s\n" "$7" >> "$WIZARD_DOWNLOAD_LOG"; fi
 pattern=${14}
 for file in "$FIXTURE_BUCKET"/$pattern; do
   cp -- "$file" "$8/"
@@ -176,10 +177,14 @@ wizard_input() {
   printf '%s\n' "${wizard_answers[@]}" "$@"
 }
 export WIZARD_CLI="$root/dist/wp-migrate"
-wizard_input 1 2 2 "$scratch/files.tar.gz" "$scratch/wordpress.sql" '' yes yes \
-  yes '' https://new.example https://new.example/wordpress yes |
-  SHELL=/bin/bash script -qefc 'bash <(cat "$WIZARD_CLI")' /dev/null
+mkdir "$scratch/wizard-tmp"
+wizard_input 1 1 s3://test-bucket/site/ https://fixture.r2.cloudflarestorage.com '' 1 "$stem" '' |
+  TMPDIR="$scratch/wizard-tmp" WIZARD_DOWNLOAD_LOG="$scratch/wizard-downloads" \
+  python3 "$root/tests/s3-terminal.py" --wizard bash -c 'bash <(cat "$WIZARD_CLI")'
 [[ $(db_query wordpress -e 'SELECT id FROM wp_posts') == 42 ]]
+[[ $(cat "$scratch/wizard-downloads") == s3://test-bucket/site/ ]]
+[[ $(cat "$target/uploads/second.txt") == second.txt ]]
+[[ -z $(ls -A "$scratch/wizard-tmp") ]]
 [[ $(docker inspect --format '{{.State.Running}}' "$wp") == true ]]
 grep -Fq "define( 'WP_HOME', 'https://new.example' );" "$scratch/config/wp-config.php"
 grep -Fq "define( 'WP_SITEURL', 'https://new.example/wordpress' );" "$scratch/config/wp-config.php"

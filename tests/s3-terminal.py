@@ -7,15 +7,35 @@ import signal
 import sys
 import time
 
-prompts = (
+command = sys.argv[1:]
+wizard = command[0] == "--wizard"
+if wizard:
+    command.pop(0)
+    wizard_input = sys.stdin.buffer.read()
+
+credentials = (
     (b"S3 access key ID: ", b"fixture-access"),
     (b"S3 secret access key: ", b"fixture-secret"),
     (b"S3 session token (Enter to skip): ", b"fixture-token"),
 )
 
+prompts = credentials
+if wizard:
+    prompts = (
+        ("Действие (1 — миграция, 2 — откат, 0 — выход) [1]: ".encode(), wizard_input),
+        *credentials,
+        ("Восстановить данные?".encode(), b"yes"),
+        ("Трафик закрыт".encode(), b"yes"),
+        ("Изменить WP_HOME и WP_SITEURL".encode(), b"yes"),
+        ("Путь к wp-config.php внутри контейнера".encode(), b""),
+        ("WP_HOME (публичный адрес сайта)".encode(), b"https://new.example"),
+        ("WP_SITEURL (адрес установки WordPress)".encode(), b"https://new.example/wordpress"),
+        ("Запустить WordPress сейчас?".encode(), b"yes"),
+    )
+
 pid, terminal = pty.fork()
 if pid == 0:
-    os.execvp(sys.argv[1], sys.argv[1:])
+    os.execvp(command[0], command)
 
 output = bytearray()
 index = 0
@@ -32,7 +52,8 @@ try:
             break
         output.extend(chunk)
         if index < len(prompts) and prompts[index][0] in output:
-            os.write(terminal, prompts[index][1] + b"\n")
+            answer = prompts[index][1]
+            os.write(terminal, answer if wizard and index == 0 else answer + b"\n")
             index += 1
     else:
         os.kill(pid, signal.SIGKILL)
@@ -41,7 +62,7 @@ finally:
     os.close(terminal)
     _, status = os.waitpid(pid, 0)
 
-if any(value in output for _, value in prompts):
+if any(value in output for _, value in credentials):
     sys.exit("A credential appeared in terminal output")
 sys.stdout.buffer.write(output)
 if status or index != len(prompts):
