@@ -189,6 +189,7 @@ wizard_input 1 1 s3://test-bucket/site/ https://fixture.r2.cloudflarestorage.com
 grep -Fq "define( 'WP_HOME', 'https://new.example' );" "$scratch/config/wp-config.php"
 grep -Fq "define( 'WP_SITEURL', 'https://new.example/wordpress' );" "$scratch/config/wp-config.php"
 # Confirm both rollback questions with Up and keep the default No for starting.
-wizard_input 2 $'\033[A' $'\033[A' '' | script -qefc 'bash "$WIZARD_CLI"' /dev/null
+wizard_input 2 | python3 "$root/tests/s3-terminal.py" --wizard --rollback bash "$WIZARD_CLI"
+[[ $(docker inspect --format '{{.State.Running}}' "$wp") == false ]]
 [[ ! -e $target/uploads && $(db_query wordpress -e 'SELECT id FROM original') == 7 ]]
 echo "Integration passed ($mount)"

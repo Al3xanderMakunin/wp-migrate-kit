@@ -12,6 +12,9 @@ wizard = command[0] == "--wizard"
 if wizard:
     command.pop(0)
     wizard_input = sys.stdin.buffer.read()
+rollback = wizard and command[0] == "--rollback"
+if rollback:
+    command.pop(0)
 
 credentials = (
     (b"S3 access key ID: ", b"fixture-access"),
@@ -31,6 +34,13 @@ if wizard:
         ("WP_HOME (публичный адрес сайта)".encode(), b"https://new.example"),
         ("WP_SITEURL (адрес установки WordPress)".encode(), b"https://new.example/wordpress"),
         ("Запустить WordPress сейчас?".encode(), b"\x1b[A"),
+    )
+if rollback:
+    prompts = (
+        prompts[0],
+        ("Откатить данные".encode(), b"\x1b[A"),
+        ("Трафик закрыт".encode(), b"\x1b[A"),
+        ("Запустить WordPress сейчас?".encode(), b""),
     )
 
 pid, terminal = pty.fork()
