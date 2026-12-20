@@ -87,10 +87,29 @@ class BackupTest(unittest.TestCase):
         archive = self.write_zip("files.zip", "wp-content/themes/style.css", "wp-config.php")
         sql = self.root / "dump.sql"
         sql.write_text(SQL, encoding="ascii")
-        with self.assertRaisesRegex(ValueError, "expected CREATE TABLE"):
-            backup.stage_backup(self.out, 1, "wrong_", "", "", archive, sql)
+        backup.stage_backup(self.out, 1, "wp_", "", "", archive, sql)
+        self.assertEqual((self.out / "source-prefix").read_text(), "wp_\n")
         self.assertTrue((self.out / "content/themes/style.css").is_file())
         self.assertFalse((self.out / "content/wp-config.php").exists())
+
+    def test_source_prefix(self):
+        def tables(prefix, *extra):
+            return {prefix + name for name in ("options", "posts", "users", "usermeta", *extra)}
+
+        self.assertEqual(backup.source_prefix(tables("wp_", "2_options", "2_posts"), "new_"), "wp_")
+        # A dump that already uses the target prefix needs no change.
+        self.assertEqual(backup.source_prefix(tables("wp_") | tables("new_"), "new_"), "new_")
+        for names, prefix, error in (
+            ({"wp_options", "wp_posts"}, "new_", "expected CREATE TABLE"),
+            (tables(""), "new_", "expected CREATE TABLE"),
+            (tables("a_") | tables("b_"), "new_", "several WordPress table prefixes: a_, b_"),
+            (tables("wp_") - {"wp_usermeta"}, "new_", "usermeta is missing"),
+            (tables("wp_", "blogs"), "new_", "Multisite"),
+            (tables("wp_", "x" * 61), "new_", "too long"),
+            (tables("wp_") | {"new_posts"}, "new_", "already exists"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                backup.source_prefix(names, prefix)
 
     def test_limit(self):
         archive = self.write_zip("files.zip", "wp-content/file")

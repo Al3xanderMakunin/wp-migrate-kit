@@ -101,6 +101,42 @@ run rollback --yes
 [[ ! -e $target/uploads && $(cat "$target/original.txt") == original ]]
 [[ $(db_query wordpress -e 'SELECT id FROM original') == 7 ]]
 
+# Restore a dump whose table prefix differs from the target.
+cat > "$scratch/prefix.sql" <<'SQL'
+CREATE TABLE old_options (option_name VARCHAR(191) UNIQUE, option_value TEXT);
+CREATE TABLE old_posts (id INT PRIMARY KEY, body TEXT);
+CREATE TABLE old_users (id INT PRIMARY KEY);
+CREATE TABLE old_usermeta (user_id INT, meta_key VARCHAR(255), meta_value TEXT);
+CREATE TABLE old_child (post_id INT, FOREIGN KEY (post_id) REFERENCES old_posts (id));
+CREATE TABLE oldXother (id INT);
+INSERT INTO old_options VALUES ('old_user_roles', 'current'), ('wp_user_roles', 'stale'), ('old_plugin', 'kept');
+INSERT INTO old_posts VALUES (1, 'old_posts stays in text');
+INSERT INTO old_child VALUES (1);
+INSERT INTO old_usermeta VALUES (1, 'old_capabilities', 'admin'), (1, 'wp_capabilities', 'stale'),
+  (1, 'wp_plugin', 'kept'), (1, 'nickname', 'old_name'), (1, 'oldXkey', 'kept');
+SQL
+cp "$scratch/prefix.sql" "$scratch/prefix-view.sql"
+printf 'CREATE VIEW recent AS SELECT id FROM old_posts;\n' >> "$scratch/prefix-view.sql"
+if run apply --files "$scratch/files.tar.gz" --sql "$scratch/prefix-view.sql" --yes; then
+  echo 'Prefix change succeeded despite a dependent view'
+  exit 1
+fi
+[[ ! -e $target/uploads && $(db_query wordpress -e 'SELECT id FROM original') == 7 ]]
+prefixed=(--files "$scratch/files.tar.gz" --sql "$scratch/prefix.sql")
+run dry-run "${prefixed[@]}" 2>&1 | grep -F 'backup old_, target wp_'
+run apply "${prefixed[@]}" --yes
+[[ $(db_query wordpress -e 'SHOW TABLES' | LC_ALL=C sort | paste -sd ' ') == \
+  'oldXother wp_child wp_options wp_posts wp_usermeta wp_users' ]]
+[[ $(db_query wordpress -e 'SELECT option_name, option_value FROM wp_options ORDER BY option_name' | paste -sd ' ') == \
+  $'old_plugin\tkept wp_user_roles\tcurrent' ]]
+[[ $(db_query wordpress -e 'SELECT meta_key, meta_value FROM wp_usermeta ORDER BY meta_key' | paste -sd ' ') == \
+  $'nickname\told_name oldXkey\tkept wp_capabilities\tadmin wp_plugin\tkept' ]]
+[[ $(db_query wordpress -e 'SELECT body FROM wp_posts JOIN wp_child ON post_id = id') == 'old_posts stays in text' ]]
+if db_query wordpress -e 'INSERT INTO wp_child VALUES (2)'; then echo 'Foreign key was lost'; exit 1; fi
+run apply "${prefixed[@]}" --yes 2>&1 | grep -F 'already applied'
+run rollback --yes
+[[ ! -e $target/uploads && $(db_query wordpress -e 'SELECT id FROM original') == 7 ]]
+
 # Exercise the S3 branch and full UpdraftPlus restore with an AWS CLI test double.
 export FIXTURE_BUCKET="$scratch/bucket"
 stem=backup_2026-01-01-0000_fixture_123456789abc

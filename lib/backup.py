@@ -158,6 +158,29 @@ def tree_hash(root, metadata=False):
     return digest.hexdigest()
 
 
+def source_prefix(tables, prefix):
+    """Return the table prefix used by the dump, preferring the target prefix."""
+    core = ("options", "posts", "users")
+    candidates = sorted(name[:-len("options")] for name in tables if name.endswith("options")
+                        and all(name[:-len("options")] + table in tables for table in core))
+    if prefix in candidates:
+        return prefix
+    candidates = [item for item in candidates if re.fullmatch(r"[a-zA-Z0-9_]{1,40}", item)]
+    require(candidates, "SQL dump lacks expected CREATE TABLE statements for WordPress core tables")
+    require(len(candidates) == 1,
+            f"SQL dump contains several WordPress table prefixes: {', '.join(candidates)}. "
+            "Set the target prefix to the one you need")
+    source = candidates[0]
+    require(source + "usermeta" in tables, f"Cannot change the table prefix: {source}usermeta is missing")
+    require(source + "blogs" not in tables, "Cannot change the table prefix of a WordPress Multisite")
+    for name in tables:
+        if name.startswith(source):
+            renamed = prefix + name[len(source):]
+            require(len(renamed) <= 64, f"Table name is too long after the prefix change: {renamed}")
+            require(renamed not in tables, f"Table already exists in the SQL dump: {renamed}")
+    return source
+
+
 def stage_backup(root, gib, prefix, folder, stem, files, sql):
     root = Path(root)
     stage = Stage(root, int(gib) * 1024**3)
@@ -178,7 +201,7 @@ def stage_backup(root, gib, prefix, folder, stem, files, sql):
     # The dump comes from a trusted backup. These checks catch format/prefix mistakes.
     with opener(database, "rb") as stream:
         stage.copy(stream, imported)
-    wanted = {prefix.encode() + table for table in (b"options", b"posts", b"users")}
+    tables = set()
     table_pattern = re.compile(rb"^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:\x60([a-zA-Z0-9_]+)\x60|([a-zA-Z0-9_]+))(?=\s|\()", re.I)
     with imported.open("rb") as stream:
         line_start = True
@@ -188,9 +211,9 @@ def stage_backup(root, gib, prefix, folder, stem, files, sql):
                         "Use a single-schema dump without USE or database DDL")
                 match = table_pattern.match(chunk)
                 if match:
-                    wanted.discard(match[1] or match[2])
+                    tables.add((match[1] or match[2]).decode("ascii"))
             line_start = chunk.endswith(b"\n")
-    require(not wanted, "SQL dump lacks expected CREATE TABLE statements for the WordPress prefix")
+    (root / "source-prefix").write_text(source_prefix(tables, prefix) + "\n", encoding="ascii")
     content = root / "content"
     require(content.is_dir() and any(content.iterdir()), "No wp-content entries found")
     print(file_hash(imported) + ":" + tree_hash(content))

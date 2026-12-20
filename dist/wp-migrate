@@ -63,7 +63,7 @@ usage() {
   cat <<'EOF'
 wp-migrate                         # interactive wizard
 wp-migrate {preflight|dry-run|apply|rollback} --wp CONTAINER --db CONTAINER
-  --database NAME --db-cnf /path/in/db/container.cnf --prefix wp_
+  --database NAME --db-cnf /path/in/db/container.cnf --prefix TARGET_PREFIX
   [--mount /var/www/html] [--content /var/www/html/wp-content]
   [--state /var/lib/wp-migrate-kit] [--uid 33 --gid 33]
   [--updraft DIR --set BACKUP_STEM | --files ARCHIVE --sql DUMP]
@@ -235,6 +235,29 @@ def tree_hash(root, metadata=False):
     return digest.hexdigest()
 
 
+def source_prefix(tables, prefix):
+    """Return the table prefix used by the dump, preferring the target prefix."""
+    core = ("options", "posts", "users")
+    candidates = sorted(name[:-len("options")] for name in tables if name.endswith("options")
+                        and all(name[:-len("options")] + table in tables for table in core))
+    if prefix in candidates:
+        return prefix
+    candidates = [item for item in candidates if re.fullmatch(r"[a-zA-Z0-9_]{1,40}", item)]
+    require(candidates, "SQL dump lacks expected CREATE TABLE statements for WordPress core tables")
+    require(len(candidates) == 1,
+            f"SQL dump contains several WordPress table prefixes: {', '.join(candidates)}. "
+            "Set the target prefix to the one you need")
+    source = candidates[0]
+    require(source + "usermeta" in tables, f"Cannot change the table prefix: {source}usermeta is missing")
+    require(source + "blogs" not in tables, "Cannot change the table prefix of a WordPress Multisite")
+    for name in tables:
+        if name.startswith(source):
+            renamed = prefix + name[len(source):]
+            require(len(renamed) <= 64, f"Table name is too long after the prefix change: {renamed}")
+            require(renamed not in tables, f"Table already exists in the SQL dump: {renamed}")
+    return source
+
+
 def stage_backup(root, gib, prefix, folder, stem, files, sql):
     root = Path(root)
     stage = Stage(root, int(gib) * 1024**3)
@@ -255,7 +278,7 @@ def stage_backup(root, gib, prefix, folder, stem, files, sql):
     # The dump comes from a trusted backup. These checks catch format/prefix mistakes.
     with opener(database, "rb") as stream:
         stage.copy(stream, imported)
-    wanted = {prefix.encode() + table for table in (b"options", b"posts", b"users")}
+    tables = set()
     table_pattern = re.compile(rb"^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:\x60([a-zA-Z0-9_]+)\x60|([a-zA-Z0-9_]+))(?=\s|\()", re.I)
     with imported.open("rb") as stream:
         line_start = True
@@ -265,9 +288,9 @@ def stage_backup(root, gib, prefix, folder, stem, files, sql):
                         "Use a single-schema dump without USE or database DDL")
                 match = table_pattern.match(chunk)
                 if match:
-                    wanted.discard(match[1] or match[2])
+                    tables.add((match[1] or match[2]).decode("ascii"))
             line_start = chunk.endswith(b"\n")
-    require(not wanted, "SQL dump lacks expected CREATE TABLE statements for the WordPress prefix")
+    (root / "source-prefix").write_text(source_prefix(tables, prefix) + "\n", encoding="ascii")
     content = root / "content"
     require(content.is_dir() and any(content.iterdir()), "No wp-content entries found")
     print(file_hash(imported) + ":" + tree_hash(content))
@@ -683,6 +706,10 @@ else
   fingerprint=$(printf '%s\0' "$fingerprint" "$uid" "$gid" "$prefix" | sha256sum)
   fingerprint=${fingerprint%% *}
 fi
+IFS= read -r source_prefix < "$temp/source-prefix"
+if [[ $source_prefix != "$prefix" ]]; then
+  log "Table prefix differs: backup $source_prefix, target $prefix. Apply will rename the imported tables."
+fi
 if [[ $action == dry-run ]]; then
   if [[ -n $prepared_backup ]]; then printf '%s\n' "$fingerprint" > "$temp/fingerprint"; fi
   log "Backup staged successfully. Fingerprint: $fingerprint"
@@ -708,13 +735,50 @@ mv -f -- "$slot/.latest.tmp" "$slot/latest"
 sync -f "$slot"
 armed=true
 
+# Let the server rename tables: rewriting the dump text could corrupt site data.
+change_prefix() {
+  local old=$1 new=$2 dependent statements
+  # RENAME TABLE leaves references in stored code unchanged. An unreadable body counts as a reference.
+  dependent=$(query "$database" -e "
+    SELECT CONCAT('view ', TABLE_NAME) FROM information_schema.VIEWS
+      WHERE TABLE_SCHEMA = DATABASE() AND COALESCE(LOCATE('$old', NULLIF(VIEW_DEFINITION, '')), 1) > 0
+    UNION ALL SELECT CONCAT('trigger ', TRIGGER_NAME) FROM information_schema.TRIGGERS
+      WHERE TRIGGER_SCHEMA = DATABASE() AND COALESCE(LOCATE('$old', NULLIF(ACTION_STATEMENT, '')), 1) > 0
+    UNION ALL SELECT CONCAT('routine ', ROUTINE_NAME) FROM information_schema.ROUTINES
+      WHERE ROUTINE_SCHEMA = DATABASE() AND COALESCE(LOCATE('$old', NULLIF(ROUTINE_DEFINITION, '')), 1) > 0
+    UNION ALL SELECT CONCAT('event ', EVENT_NAME) FROM information_schema.EVENTS
+      WHERE EVENT_SCHEMA = DATABASE() AND COALESCE(LOCATE('$old', NULLIF(EVENT_DEFINITION, '')), 1) > 0")
+  [[ -z $dependent ]] || die "Cannot change the table prefix. These objects may reference $old: ${dependent//$'\n'/, }"
+  statements=$(query "$database" -e "
+    SELECT CONCAT('RENAME TABLE \`', TABLE_NAME, '\` TO \`$new', SUBSTRING(TABLE_NAME, ${#old} + 1), '\`;')
+      FROM information_schema.TABLES
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'
+        AND CAST(LEFT(TABLE_NAME, ${#old}) AS BINARY) = '$old'")
+  query "$database" <<< "$statements"
+  # WordPress also stores the prefix in the roles option and in per-user keys.
+  # Drop stale rows that already use the new prefix and would conflict.
+  query "$database" <<SQL
+DELETE FROM \`${new}options\` WHERE CAST(option_name AS BINARY) = '${new}user_roles';
+UPDATE \`${new}options\` SET option_name = '${new}user_roles'
+  WHERE CAST(option_name AS BINARY) = '${old}user_roles';
+DELETE stale FROM \`${new}usermeta\` stale JOIN \`${new}usermeta\` source
+  ON source.user_id = stale.user_id AND CAST(source.meta_key AS BINARY) =
+    CAST(CONCAT('$old', SUBSTRING(stale.meta_key, ${#new} + 1)) AS BINARY)
+  WHERE CAST(LEFT(stale.meta_key, ${#new}) AS BINARY) = '$new';
+UPDATE \`${new}usermeta\` SET meta_key = CONCAT('$new', SUBSTRING(meta_key, ${#old} + 1))
+  WHERE CAST(LEFT(meta_key, ${#old}) AS BINARY) = '$old';
+SQL
+  log "Table prefix changed from $old to $new."
+}
+
 schema=$(query "$database" -e 'SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE()')
 IFS=$'\t' read -r charset collation <<< "$schema"
 [[ $charset =~ ^[a-zA-Z0-9_]+$ && $collation =~ ^[a-zA-Z0-9_]+$ ]] || die 'Cannot determine database encoding'
 query -e "DROP DATABASE \`$database\`; CREATE DATABASE \`$database\` CHARACTER SET $charset COLLATE $collation;"
 query "$database" < "$temp/import.sql"
+if [[ $source_prefix != "$prefix" ]]; then change_prefix "$source_prefix" "$prefix"; fi
 count=$(query "$database" -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' AND table_name IN ('$prefix""options','$prefix""posts','$prefix""users')")
-[[ $count == 3 ]] || die 'Missing WordPress core tables. Check the source table prefix.'
+[[ $count == 3 ]] || die 'Missing WordPress core tables. Check the table prefix.'
 rsync -rltpgo --checksum --chown="$uid:$gid" --chmod=D755,F644 -- "$temp/content/" "$target/"
 sync -f "$target"
 mark applied
@@ -891,7 +955,7 @@ wizard_target() {
   [[ $suggested_prefix =~ ^[a-zA-Z0-9_]{1,40}$ ]] || suggested_prefix=
   ask 'Имя базы данных' "$suggested_db"
   database_name=$answer
-  ask 'Префикс таблиц' "$suggested_prefix"
+  ask 'Префикс таблиц на целевом сайте' "$suggested_prefix"
   table_prefix=$answer
   ask 'Каталог состояния на VPS' /var/lib/wp-migrate-kit
   state_path=$answer

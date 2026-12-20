@@ -29,7 +29,7 @@ Before displaying the menu, the wizard checks for required commands and access t
 ## 1. Prepare the target site
 
 1. Deploy WordPress and a separate MySQL or MariaDB container in Dokploy using **Docker Compose**. Start them at least once so the WordPress image can create the `wp-content` directory. Keep the target site's public route closed until you verify the migration. Keep a separate backup of the VPS volumes and configuration.
-2. Compare PHP, WordPress, and database server versions with the source site. Set the source table prefix on the target in `wp-config.php` or through `WORDPRESS_TABLE_PREFIX` if your image supports it. Verify that WordPress uses the same schema you pass to `--database`.
+2. Compare PHP, WordPress, and database server versions with the source site. Find the target site's table prefix in `wp-config.php` or `WORDPRESS_TABLE_PREFIX` and pass it to `--prefix`. It may differ from the prefix in the backup, see [Table prefix](#table-prefix). Verify that WordPress uses the same schema you pass to `--database`.
 3. Prepare a **dedicated schema for this WordPress site**. The migration account needs privileges to read, dump, and recreate the schema. Use a dedicated local database account with privileges scoped to that schema, for example `GRANT ALL PRIVILEGES ON wordpress.* TO 'wp_migrator'@'localhost';`. If the schema contains views, triggers, events, or stored procedures, check their privileges and `DEFINER` portability on a test copy. Verify that the application and migration accounts retain their privileges after the schema is recreated.
 4. You can enter the database username and password in the wizard. It creates a temporary client configuration file inside the container and removes it on exit. When passing arguments directly, prepare a private client configuration file such as `/run/secrets/wp-migrate.cnf` with mode `0600`. The client runs inside the database container and connects over the local Unix socket.
 
@@ -130,6 +130,12 @@ sudo bash wp-migrate dry-run "${target_args[@]}" "${source_args[@]}"
 `preflight` checks the mount, database client availability, and database connection. `dry-run` downloads and extracts the backup to a temporary directory and checks paths, format, size, and expected tables. It leaves containers running and skips persistent snapshot creation and SQL import. A successful dry run checks the backup structure. Individual SQL statements may still fail against the target server.
 
 `--max-gib` limits the combined size of extracted files and SQL and defaults to 50 GiB. Allow additional disk space for downloaded archives, current site data, the snapshot, import files, and database growth. Check the filesystems that hold the temporary directory, `--state`, and the site and database volumes. To use a separate temporary disk for a dry run, run `sudo env TMPDIR=/path/to/private/tmp bash wp-migrate dry-run …`.
+
+### Table prefix
+
+`--prefix` sets the target site's prefix. The CLI detects the backup's prefix from the SQL dump. If they differ, `dry-run` reports both values. After the import, `apply` renames the tables, the `<prefix>user_roles` option, and `usermeta` keys that start with the source prefix. `wp-config.php` stays unchanged, so check `--prefix` against its `$table_prefix`: WordPress cannot find the tables if they do not match.
+
+Changing the prefix is not supported for WordPress Multisite, or for dumps with several WordPress installations when none of them uses the target prefix. If a view, trigger, routine, or event may reference the source prefix, `apply` stops and restores the snapshot. Prefixes inside plugin settings and free text stay unchanged.
 
 ## 4. Run the migration
 
