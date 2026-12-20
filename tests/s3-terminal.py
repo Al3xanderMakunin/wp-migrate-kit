@@ -11,7 +11,9 @@ command = sys.argv[1:]
 wizard = command[0] == "--wizard"
 if wizard:
     command.pop(0)
-    wizard_input = sys.stdin.buffer.read()
+    before_keys, _, after_keys = sys.stdin.buffer.read().partition(b"@@CREDENTIALS@@\n")
+    # Every answer gets a newline when sent.
+    before_keys, after_keys = before_keys.removesuffix(b"\n"), after_keys.removesuffix(b"\n")
 rollback = wizard and command[0] == "--rollback"
 if rollback:
     command.pop(0)
@@ -25,8 +27,9 @@ credentials = (
 prompts = credentials
 if wizard:
     prompts = (
-        ("Действие (1 — миграция, 2 — откат, 0 — выход) [1]: ".encode(), wizard_input),
+        ("Действие (1 — миграция, 2 — откат, 0 — выход) [1]: ".encode(), before_keys),
         *credentials,
+        ("Бакет (".encode(), after_keys),
         ("Восстановить данные?".encode(), b"\x1b[A"),
         ("Трафик закрыт".encode(), b"\x1b[A"),
         ("Изменить WP_HOME и WP_SITEURL".encode(), b"\x1b[A"),
@@ -62,8 +65,7 @@ try:
             break
         output.extend(chunk)
         if index < len(prompts) and prompts[index][0] in output:
-            answer = prompts[index][1]
-            os.write(terminal, answer if wizard and index == 0 else answer + b"\n")
+            os.write(terminal, prompts[index][1] + b"\n")
             index += 1
     else:
         os.kill(pid, signal.SIGKILL)

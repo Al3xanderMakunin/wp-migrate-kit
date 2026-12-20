@@ -12,7 +12,7 @@ Run this command in a root Bash session on the VPS. It downloads and runs the st
 bash <(curl -fsSL https://raw.githubusercontent.com/Al3xanderMakunin/wp-migrate-kit/refs/heads/main/dist/wp-migrate)
 ```
 
-The wizard offers migration and rollback. It lists containers and mounts and prompts for database settings, the backup source, and the backup format. It hides the database password and S3 credentials as you type. It then checks the target and runs a dry run. Before writing data, it asks for confirmation and stops WordPress if needed. After a successful operation, it offers to start WordPress. The wizard restores from the data prepared during the dry run. For S3, it downloads the backup and prompts for credentials once per attempt. It removes temporary data when you exit or choose the target or source again.
+The wizard offers migration and rollback. It lists containers and mounts and prompts for database settings, the backup source, and the backup format. It hides the database password and S3 credentials as you type. It then checks the target and runs a dry run. Before writing data, it asks for confirmation and stops WordPress if needed. After a successful operation, it offers to start WordPress. The wizard restores from the data prepared during the dry run. For S3, it prompts for credentials once per attempt, before you choose a folder, and keeps them only in memory. It removes temporary data when you exit or choose the target or source again.
 
 After restoring and before starting WordPress, the wizard offers to update `WP_HOME` and `WP_SITEURL` in `wp-config.php`. Enter the public site URL and the WordPress installation URL. The second field defaults to the first URL. The file must be inside a writable local volume or bind-mounted directory. Rollback snapshots cover the database and `wp-content`. Restore the previous values in `wp-config.php` manually if needed.
 
@@ -74,6 +74,8 @@ source_args=(
 ```
 
 **Cloudflare R2 / S3.** Install AWS CLI v2. The credentials need permission to read objects and, for UpdraftPlus, list the relevant prefix. Store the backup archives directly under the prefix, with no nested directories. [AWS CLI v2 installation guide](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
+
+In the wizard, you do not need to type the path. After entering the endpoint, region, and credentials, use the arrow keys to choose a bucket and folder, then choose an UpdraftPlus set. The credentials need list permission. If they are limited to one bucket and cannot list buckets, enter the bucket name. If a folder cannot be read, the wizard shows the error and prompts for the full path. Backups in the bucket root and folders with spaces in their names are not supported.
 
 With `--s3-prompt`, `dry-run` and `apply` prompt for the Access Key ID, Secret Access Key, and optional Session Token. Input is hidden. The CLI passes these credentials to AWS CLI in environment variables for the download, then continues the selected operation. Each run prompts for credentials again. The CLI automatically selects the `auto` region for standard R2 endpoints. For AWS S3, omit `--endpoint` and add a region such as `--region eu-west-1` if needed.
 

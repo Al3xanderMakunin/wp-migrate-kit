@@ -121,7 +121,7 @@ PY
 cat > "$scratch/bin/aws" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $# == 15 && $1 == --endpoint-url ]] || exit 2
+[[ $1 == --endpoint-url ]] || exit 2
 case $2 in
   https://r2.example)
     [[ $3 == --profile && $4 == test-profile ]] || exit 2 ;;
@@ -131,7 +131,19 @@ case $2 in
        && ${AWS_SESSION_TOKEN-} == fixture-token && -z ${AWS_SECURITY_TOKEN-} ]] || exit 2 ;;
   *) exit 2 ;;
 esac
-[[ $5 == s3 && $6 == cp && $7 == s3://test-bucket/site/
+if [[ " $* " == *' s3api list-buckets '* ]]; then
+  echo test-bucket
+  exit 0
+fi
+if [[ " $* " == *' s3api list-objects-v2 --bucket=test-bucket '* ]]; then
+  if [[ " $* " == *' --prefix=site/ '* ]]; then
+    for file in "$FIXTURE_BUCKET"/*-db.gz; do printf 'site/%s\n' "${file##*/}"; done
+  else
+    printf 'site/\tNone\n'
+  fi
+  exit 0
+fi
+[[ $# == 15 && $5 == s3 && $6 == cp && $7 == s3://test-bucket/site/
    && $9 == --recursive && ${10} == --no-follow-symlinks && ${11} == --exclude
    && ${12} == '*' && ${13} == --include && ${15} == --only-show-errors ]] || exit 2
 if [[ -n ${WIZARD_DOWNLOAD_LOG-} ]]; then printf "%s\n" "$7" >> "$WIZARD_DOWNLOAD_LOG"; fi
@@ -178,7 +190,8 @@ wizard_input() {
 }
 export WIZARD_CLI="$root/dist/wp-migrate"
 mkdir "$scratch/wizard-tmp"
-wizard_input 1 1 s3://test-bucket/site/ https://fixture.r2.cloudflarestorage.com '' 1 "$stem" '' |
+# After the keys: bucket, folder, its sets, UpdraftPlus format, detected set, size limit.
+wizard_input 1 1 https://fixture.r2.cloudflarestorage.com '' @@CREDENTIALS@@ '' '' '' 1 '' '' |
   TMPDIR="$scratch/wizard-tmp" WIZARD_DOWNLOAD_LOG="$scratch/wizard-downloads" \
   python3 "$root/tests/s3-terminal.py" --wizard bash -c 'bash <(cat "$WIZARD_CLI")'
 [[ $(db_query wordpress -e 'SELECT id FROM wp_posts') == 42 ]]
