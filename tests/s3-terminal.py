@@ -24,13 +24,13 @@ if wizard:
     prompts = (
         ("Действие (1 — миграция, 2 — откат, 0 — выход) [1]: ".encode(), wizard_input),
         *credentials,
-        ("Восстановить данные?".encode(), b"yes"),
-        ("Трафик закрыт".encode(), b"yes"),
-        ("Изменить WP_HOME и WP_SITEURL".encode(), b"yes"),
+        ("Восстановить данные?".encode(), b"\x1b[A"),
+        ("Трафик закрыт".encode(), b"\x1b[A"),
+        ("Изменить WP_HOME и WP_SITEURL".encode(), b"\x1b[A"),
         ("Путь к wp-config.php внутри контейнера".encode(), b""),
         ("WP_HOME (публичный адрес сайта)".encode(), b"https://new.example"),
         ("WP_SITEURL (адрес установки WordPress)".encode(), b"https://new.example/wordpress"),
-        ("Запустить WordPress сейчас?".encode(), b"yes"),
+        ("Запустить WordPress сейчас?".encode(), b"\x1b[A"),
     )
 
 pid, terminal = pty.fork()

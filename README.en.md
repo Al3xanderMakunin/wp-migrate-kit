@@ -16,7 +16,7 @@ The wizard offers migration and rollback. It lists containers and mounts and pro
 
 After restoring and before starting WordPress, the wizard offers to update `WP_HOME` and `WP_SITEURL` in `wp-config.php`. Enter the public site URL and the WordPress installation URL. The second field defaults to the first URL. The file must be inside a writable local volume or bind-mounted directory. Rollback snapshots cover the database and `wp-content`. Restore the previous values in `wp-config.php` manually if needed.
 
-Use the ↑ and ↓ arrow keys to select the WordPress and MariaDB or MySQL containers. Press Enter to confirm each selection.
+Use the ↑ and ↓ arrow keys to select the WordPress and MariaDB or MySQL containers. Press Enter to confirm each selection. Confirmation prompts use the same menu with `Да` (Yes) and `Нет` (No). `Нет` is selected by default.
 
 The wizard highlights a WordPress container when exactly one uses the official image. It suggests a running MariaDB or MySQL container using an official image when there is a single candidate. If `WORDPRESS_DB_HOST` is set, the container name must match that host. Press Enter to confirm the suggestion or use the arrow keys to choose another container. The wizard also suggests a verified mount for the standard `wp-content` path, the directory's UID and GID, and database settings from the WordPress environment when available. You can override these values.
 
@@ -24,7 +24,7 @@ If a step fails, the wizard offers to retry the relevant inputs, return to the a
 
 Prepare the target site and install dependencies as described below. For automation or manual control over individual steps, pass commands and options directly.
 
-Before displaying the menu, the wizard checks for required commands and access to the local Docker Engine. If APT is available, it lists missing packages and installs them only after you enter `yes`. It checks for AWS CLI when you select Cloudflare R2 or S3. If Docker Engine is unavailable, it tells you to start it and check access to its socket. Install dependencies beforehand when running the CLI with arguments.
+Before displaying the menu, the wizard checks for required commands and access to the local Docker Engine. If APT is available, it lists missing packages and installs them only after you select `Да` (Yes). It checks for AWS CLI when you select Cloudflare R2 or S3. If Docker Engine is unavailable, it tells you to start it and check access to its socket. Install dependencies beforehand when running the CLI with arguments.
 
 ## 1. Prepare the target site
 

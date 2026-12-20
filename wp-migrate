@@ -28,8 +28,7 @@ install_dependencies() {
 
   log "Отсутствуют команды: $*"
   log "APT установит пакеты: ${packages[*]}"
-  ask 'Установить пакеты? Введите yes для подтверждения' no
-  [[ $answer == yes ]] || die 'Установка отменена. Для продолжения нужны указанные команды.'
+  confirm 'Установить пакеты?' || die 'Установка отменена. Для продолжения нужны указанные команды.'
   apt-get update </dev/null && apt-get install -y "${packages[@]}" </dev/null ||
     die 'APT не смог установить зависимости. Проверьте вывод APT.'
   hash -r
@@ -379,17 +378,12 @@ wizard_wp_env() {
   printf '%s' "${entry#"$key="}"
 }
 
-wizard_choose_container() (
-  local label=$1 excluded=$2 suggested=$3 row key sequence name terminal_settings
-  local selected=0 first=0 rendered=0 height width visible index
-  local -a rows=()
+# Print the first tab-separated column of the selected row.
+wizard_select() (
+  local label=$1 hint=$2 selected=$3 row key sequence name terminal_settings
+  local first=0 rendered=0 height width visible index
   shift 3
-  for row in "$@"; do
-    name=${row%%$'\t'*}
-    [[ $name != "$excluded" ]] || continue
-    if [[ $name == "$suggested" ]]; then selected=${#rows[@]}; fi
-    rows+=("$row")
-  done
+  local -a rows=("$@")
 
   terminal_settings=$(stty -g <&3) || return 1
   trap 'stty "$terminal_settings" <&3' EXIT
@@ -400,6 +394,8 @@ wizard_choose_container() (
 
   while :; do
     if ! read -r height width < <(stty size <&3); then height=24 width=80; fi
+    # Serial consoles can report a zero size.
+    if ((height == 0)); then height=24; fi
     visible=$((height > 3 ? height - 3 : 1))
     if ((visible > ${#rows[@]})); then visible=${#rows[@]}; fi
     width=$((width > 3 ? width - 3 : 77))
@@ -408,11 +404,7 @@ wizard_choose_container() (
     if ((first + visible > ${#rows[@]})); then first=$((${#rows[@]} - visible)); fi
 
     if ((rendered)); then printf '\033[%dA\r\033[J' "$rendered" >&3; fi
-    if [[ -n $suggested ]]; then
-      printf '%s (предложен %s, ↑/↓ для выбора, Enter)\n' "$label" "$suggested" >&3
-    else
-      printf '%s (выберите вручную, ↑/↓, Enter)\n' "$label" >&3
-    fi
+    printf '%s (%s)\n' "$label" "$hint" >&3
     for ((index=first; index<first+visible; index++)); do
       row=${rows[index]//$'\t'/ }
       if ((index == selected)); then
@@ -440,6 +432,29 @@ wizard_choose_container() (
     esac
   done
 ) 3<>/dev/tty
+
+wizard_choose_container() {
+  local label=$1 excluded=$2 suggested=$3 hint='выберите вручную, ↑/↓, Enter' selected=0 row name
+  local -a rows=()
+  shift 3
+  for row in "$@"; do
+    name=${row%%$'\t'*}
+    [[ $name != "$excluded" ]] || continue
+    if [[ $name == "$suggested" ]]; then selected=${#rows[@]}; fi
+    rows+=("$row")
+  done
+  if [[ -n $suggested ]]; then hint="предложен $suggested, ↑/↓ для выбора, Enter"; fi
+  wizard_select "$label" "$hint" "$selected" "${rows[@]}"
+}
+
+confirm() {
+  local choice
+  # Keep the question outside the menu: a wrapped line would break redrawing.
+  log "$1"
+  # Exit on interruption so that it is never treated as an answer.
+  choice=$(wizard_select 'Ответ' '↑/↓ для выбора, Enter' 1 'Да' 'Нет') || exit
+  [[ $choice == 'Да' ]]
+}
 
 wizard_target() {
   local db_password containers suggested db_host suggested_db suggested_prefix suggested_user
@@ -658,7 +673,7 @@ wizard() (
   if ! { exec </dev/tty; } 2>/dev/null; then die 'Для мастера нужен интерактивный терминал'; fi
   check_host_dependencies interactive stty
 
-  local stage=operation stage_status temp_cnf= db_id= config_path home_url
+  local stage=operation stage_status temp_cnf= db_id= config_path home_url question
   local wizard_backup=
   trap 'wizard_cleanup_backup; wizard_cleanup_cnf' EXIT
   trap 'exit 130' INT
@@ -702,13 +717,12 @@ wizard() (
         fi ;;
       confirm)
         if [[ $operation == 1 ]]; then
-          ask 'Восстановить данные? CLI остановит WordPress при необходимости. Введите yes для подтверждения' no
+          question='Восстановить данные? CLI остановит WordPress при необходимости.'
         else
-          ask 'Откатить данные к последнему snapshot? CLI остановит WordPress при необходимости. Введите yes для подтверждения' no
+          question='Откатить данные к последнему snapshot? CLI остановит WordPress при необходимости.'
         fi
-        [[ $answer == yes ]] || { log 'Изменения отменены'; exit 0; }
-        ask 'Трафик закрыт, авторазвёртывание и фоновые задачи отключены? Введите yes для подтверждения' no
-        [[ $answer == yes ]] || { log 'Изменения отменены'; exit 0; }
+        confirm "$question" || { log 'Изменения отменены'; exit 0; }
+        confirm 'Трафик закрыт, авторазвёртывание и фоновые задачи отключены?' || { log 'Изменения отменены'; exit 0; }
         stage=write ;;
       write)
         wizard_write
@@ -720,8 +734,7 @@ wizard() (
           stage=start
         fi ;;
       urls)
-        ask 'Изменить WP_HOME и WP_SITEURL в wp-config.php? Введите yes для изменения' no
-        if [[ $answer != yes ]]; then stage=start; continue; fi
+        if ! confirm 'Изменить WP_HOME и WP_SITEURL в wp-config.php?'; then stage=start; continue; fi
         ask 'Путь к wp-config.php внутри контейнера' /var/www/html/wp-config.php
         config_path=$answer
         ask 'WP_HOME (публичный адрес сайта)'
@@ -734,8 +747,7 @@ wizard() (
           log 'Не удалось обновить wp-config.php. Повторите ввод или пропустите настройку.'
         fi ;;
       start)
-        ask 'Запустить WordPress сейчас? Введите yes для запуска' no
-        if [[ $answer != yes ]]; then
+        if ! confirm 'Запустить WordPress сейчас?'; then
           log 'WordPress оставлен остановленным.'
           exit 0
         fi
