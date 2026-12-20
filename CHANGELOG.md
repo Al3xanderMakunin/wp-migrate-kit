@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/Al3xanderMakunin/wp-migrate-kit/compare/v1.2.1...v1.3.0) (2026-12-20)
+
+
+### Features
+
+* **wizard:** select yes or no from a menu ([328ff6e](https://github.com/Al3xanderMakunin/wp-migrate-kit/commit/328ff6edc73275e3e20cfd66c54f8b3a49a56be4))
+
 ## [1.2.1](https://github.com/Al3xanderMakunin/wp-migrate-kit/compare/v1.2.0...v1.2.1) (2026-12-11)
 
 
