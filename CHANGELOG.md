@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.0](https://github.com/Al3xanderMakunin/wp-migrate-kit/compare/v1.2.1...v1.3.0) (2026-12-28)
+
+
+### Features
+
+* change table prefix when the backup uses another one ([5f6ee77](https://github.com/Al3xanderMakunin/wp-migrate-kit/commit/5f6ee77c5131d9a5ad6b532b87e5f3561a4656b8))
+* **wizard:** browse S3 buckets to choose a backup folder ([8cdf30b](https://github.com/Al3xanderMakunin/wp-migrate-kit/commit/8cdf30b3bfffb1c8a6300ff008636dcda0ab5ea6))
+* **wizard:** select yes or no from a menu ([328ff6e](https://github.com/Al3xanderMakunin/wp-migrate-kit/commit/328ff6edc73275e3e20cfd66c54f8b3a49a56be4))
+
 ## [1.2.1](https://github.com/Al3xanderMakunin/wp-migrate-kit/compare/v1.2.0...v1.2.1) (2026-12-11)
 
 
